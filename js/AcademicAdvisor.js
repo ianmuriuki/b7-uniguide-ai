@@ -16,6 +16,12 @@ const MAX_QUESTIONS = 3;
 const SOURCE_PRIORITY = { profile: 1, nlp: 2, context: 3, user: 4 };
 const COLORS = { eligible: '#2e7d32', ineligible: '#c62828', uncertain: '#f9a825', information: '#1565c0' };
 const SECONDARY_ROUTE_INTENTS = new Set(['special_exam', 'retake', 'supplementary_exam']);
+const GUIDANCE_CATEGORIES = {
+  credit_transfer_guidance: 'credit_transfer',
+  supplementary_guidance: 'supplementary',
+  academic_leave_guidance: 'academic_leave',
+  prerequisite_guidance: 'registration',
+};
 // Bridge between NLP entity types and knowledge-base fact names.
 const ENTITY_TO_FACTS = {
   mark: ['exam_mark_pct', 'transfer_grade_pct'],
@@ -29,7 +35,7 @@ const ENTITY_TO_FACTS = {
 const DEFAULT_POSITIVE_OUTCOMES = { exam_route: ['special', 'supplementary', 'retake'], progression_status: ['proceed', 'proceed_with_carryover'] };
 
 export class AcademicAdvisor {
-  constructor({ kb = {}, courses = { courses: [] }, regulations = {}, intents = {}, loadWarnings = [] } = {}) {
+  constructor({ kb = {}, courses = { courses: [] }, regulations = {}, intents = {}, loadWarnings = [], knowledgeFileStatus = null } = {}) {
     this.kb = kb || {};
     this.regulations = regulations || {};
     this.courseList = Array.isArray(courses?.courses) ? courses.courses : [];
@@ -39,6 +45,7 @@ export class AcademicAdvisor {
     this.explain = new Explainability({ kb: this.kb, regulations: this.regulations });
     this.positiveOutcomes = { ...DEFAULT_POSITIVE_OUTCOMES, ...(this.kb.outcomeClasses || {}) };
     this.loadWarnings = [...loadWarnings, ...this.nlp.loadWarnings, ...this.engine.warnings];
+    this.knowledgeFileStatus = knowledgeFileStatus ? { ...knowledgeFileStatus } : null;
     this.disclaimer = this.explain.getDisclaimer();
   }
 
@@ -47,13 +54,17 @@ export class AcademicAdvisor {
     const base = basePath.endsWith('/') ? basePath : `${basePath}/`;
     const doFetch = fetchImpl || (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
     const loadWarnings = [];
+    const knowledgeFileStatus = {};
     const load = async (file, fallback) => {
       try {
         if (!doFetch) throw new Error('fetch is not available');
         const response = await doFetch(base + file);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return await response.json();
+        const data = await response.json();
+        knowledgeFileStatus[file] = 'loaded';
+        return data;
       } catch (error) {
+        knowledgeFileStatus[file] = 'failed';
         loadWarnings.push(`Could not load ${file}: ${error.message}`);
         return fallback;
       }
@@ -64,7 +75,7 @@ export class AcademicAdvisor {
       load('regulations.json', { parameters: {}, clauses: [] }),
       load('intents.json', { intents: [] }),
     ]);
-    return new AcademicAdvisor({ kb, courses, regulations, intents, loadWarnings });
+    return new AcademicAdvisor({ kb, courses, regulations, intents, loadWarnings, knowledgeFileStatus });
   }
 
   static fromData(data) { return new AcademicAdvisor(data); }
@@ -78,7 +89,36 @@ export class AcademicAdvisor {
   getCourse(code) { return this.courseMap.get(normaliseCourseCode(code)) || null; }
   getSupportedIntents() { return this.nlp.getSupportedIntents(); }
   getLoadWarnings() { return [...this.loadWarnings]; }
-  getKnowledgeStatus() { return { rules: this.engine.rules.length, courses: this.courseList.length, officialPolicy: Boolean(this.kb.meta?.officialPolicy), status: this.kb.meta?.status || 'unknown', notice: this.disclaimer, warnings: this.getLoadWarnings() }; }
+  getKnowledgeStatus() {
+    const requiredFiles = ['kb.json', 'courses.json', 'regulations.json', 'intents.json'];
+    const files = this.knowledgeFileStatus
+      ? { ...this.knowledgeFileStatus }
+      : Object.fromEntries(requiredFiles.map((file) => [file, 'provided in memory']));
+    const failedFiles = this.knowledgeFileStatus
+      ? requiredFiles.filter((file) => files[file] !== 'loaded')
+      : [];
+    const dataUsable = this.engine.rules.length > 0
+      && Object.keys(this.kb.goals || {}).length > 0
+      && this.courseList.length > 0
+      && Array.isArray(this.nlp.config.intents)
+      && this.nlp.config.intents.length > 0
+      && Object.keys(this.regulations.parameters || {}).length > 0
+      && Array.isArray(this.regulations.clauses)
+      && this.regulations.clauses.length > 0;
+    const ok = failedFiles.length === 0 && dataUsable;
+
+    return {
+      ok,
+      rules: this.engine.rules.length,
+      courses: this.courseList.length,
+      officialPolicy: Boolean(this.kb.meta?.officialPolicy),
+      status: this.kb.meta?.status || 'unknown',
+      notice: this.disclaimer,
+      files,
+      failedFiles,
+      warnings: this.getLoadWarnings(),
+    };
+  }
 
   /** Nested prerequisite tree; statuses: target | completed | missing | unknown. */
   getPrerequisiteTree(code, completedCourses = null) {
@@ -146,6 +186,7 @@ export class AcademicAdvisor {
     if (intentId === 'greeting') return this._greeting(result);
     if (intentId === 'unknown' || !intentId) return this._needInfo(result, 'I could not understand what you want to know. I can help with registration prerequisites, supplementary/special exams, retakes, academic leave, credit transfer, GPA and progression.', nlp);
     if (intentId === 'prerequisite_info') return this._prerequisiteInfo(result, nlp, profile);
+    if (GUIDANCE_CATEGORIES[intentId]) return this._topicGuidance(result, question, GUIDANCE_CATEGORIES[intentId]);
     if (intentId === 'timeline_semester') return this._clauseInfo(result, 'timeline', 'Semester and timeline information (illustrative):');
     if (intentId === 'regulation_lookup') return this._regulationLookup(result, question);
     if (intentId === 'gpa_threshold') return this._thresholdInfo(result, question, nlp, profile);
@@ -268,6 +309,37 @@ export class AcademicAdvisor {
     result.whyExplanation = `WHY: the question was matched to clauses using TF-IDF cosine similarity (best score ${ranked[0].score}).`;
     result.howExplanation = 'HOW: clause titles and texts were vectorised with concept/stem unigrams and bigrams; the highest cosine similarities were returned.';
     result.confidence = Math.min(0.9, 0.4 + ranked[0].score);
+    result.certaintyFactor = ranked[0].score;
+    result.visualizationData.retrieval = ranked;
+    return this._finalise(result);
+  }
+
+  _topicGuidance(result, question, category) {
+    const clauses = (this.regulations.clauses || []).filter(
+      (clause) => clause.category === category && clause.id.startsWith('GUIDE-'),
+    );
+    const ranked = this.nlp.rankDocuments(
+      question,
+      clauses.map((clause) => ({ id: clause.id, text: `${clause.title}. ${clause.text}` })),
+      4,
+    ).filter((item) => item.score >= 0.05);
+
+    if (!ranked.length) {
+      result.answer = `I could not find topic guidance for "${category}" in the loaded knowledge base. Please confirm the current procedure with the Academic Registry.`;
+      result.explanation = `${result.answer} ${this.disclaimer}`;
+      result.suggestions = ['Check the current university handbook or ask the Academic Registry.'];
+      return this._finalise(result);
+    }
+
+    const selected = ranked.map((item) => clauses.find((clause) => clause.id === item.id));
+    result.decisionStatus = 'information';
+    result.answer = `Relevant guidance — policy details require confirmation: ${selected.map((clause) => `${clause.id} ${clause.title}: ${clause.text}`).join(' | ')}`;
+    result.policyReferences = this.explain.getPolicyReferences([], selected.map((clause) => clause.id));
+    result.explanation = `${result.answer} ${this.disclaimer}`;
+    result.whyExplanation = 'WHY: this is procedural guidance, not an eligibility decision. Retrieved material is marked as unverified unless its text states a narrowly verified fact.';
+    result.howExplanation = `HOW: the question was classified as "${result.intent}" and matched against unverified guidance in regulations.json using the existing document-ranking method.`;
+    result.suggestions = ['Confirm requirements, dates, fees and approval with the Academic Registry or the responsible department before acting.'];
+    result.confidence = Math.min(0.85, 0.4 + ranked[0].score);
     result.certaintyFactor = ranked[0].score;
     result.visualizationData.retrieval = ranked;
     return this._finalise(result);

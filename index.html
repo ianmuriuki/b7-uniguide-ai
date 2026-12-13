@@ -243,12 +243,18 @@
       <section class="view" id="view-explorer">
         <div class="explorer-layout">
           <div class="scene-wrap">
-            <a-scene id="ar-scene" embedded vr-mode-ui="enabled: false" cursor="rayOrigin: mouse" raycaster="objects: .clickable" background="color: #0b1437" renderer="antialias: true">
+            <a-scene id="ar-scene" embedded vr-mode-ui="enabled: false" cursor="rayOrigin: mouse" raycaster="objects: .clickable" background="color: #e5e9e5" renderer="antialias: true">
               <a-entity id="ar-world"></a-entity>
               <a-entity id="ar-rig" position="0 0 3">
-                <a-entity id="ar-camera" camera="fov: 70" position="0 1.6 0" look-controls wasd-controls="acceleration: 25"></a-entity>
+                <a-entity id="ar-camera" camera="fov: 56" position="0 1.6 0" look-controls wasd-controls="acceleration: 12"></a-entity>
               </a-entity>
             </a-scene>
+            <div class="scene-fallback" id="scene-fallback" hidden>
+              <i class="fa-solid fa-cube"></i>
+              <b>3D visualization is unavailable</b>
+              <span>WebGL or the A-Frame scene could not be initialized. Chat and the course prerequisite tree remain available.</span>
+            </div>
+            <div class="scene-status" data-scene-status aria-live="polite" hidden></div>
             <div class="scene-toolbar">
               <button class="btn btn-ghost btn-sm" id="back-dashboard-btn"><i class="fa-solid fa-arrow-left"></i> Dashboard</button>
               <button class="icon-btn" data-3d="forward" title="Move forward"><i class="fa-solid fa-arrow-up"></i></button>
@@ -258,7 +264,7 @@
               <button class="icon-btn" data-3d="reset" title="Reset view"><i class="fa-solid fa-rotate-left"></i></button>
               <button class="btn btn-primary btn-sm" id="tour-btn"><i class="fa-solid fa-play"></i> Guided tour</button>
             </div>
-            <div class="scene-hint">Drag to look around &middot; WASD to walk &middot; click a course node</div>
+            <div class="scene-hint">Drag to look around &middot; select a course to explore its path</div>
           </div>
           <aside class="card" id="explorer-info"></aside>
         </div>
@@ -267,19 +273,16 @@
       <!-- ===== SETTINGS ===== -->
       <section class="view" id="view-settings">
         <div class="card narrow">
-          <h3>Backend integration</h3>
+          <h3>Academic advisor integration</h3>
           <label class="field">Mode
             <select id="set-mode">
               <option value="mock">Mock (demonstration responses)</option>
               <option value="live">Live (NLP + Expert System)</option>
             </select>
           </label>
-          <label class="field">Live endpoint (used only if <code>window.UniGuideBackend</code> is not defined)
-            <input id="set-endpoint" placeholder="http://localhost:5000/api/query" />
-          </label>
           <div class="btn-row">
             <button class="btn btn-primary" id="set-save">Save settings</button>
-            <button class="btn btn-ghost" id="set-test">Test connection</button>
+            <button class="btn btn-ghost" id="set-test">Test advisor and knowledge base</button>
             <button class="btn btn-ghost" id="set-reset-history">Clear saved history</button>
           </div>
           <p class="muted small" id="set-status"></p>
@@ -289,9 +292,10 @@
     </main>
   </div>
 </div>
-<div class="toast" id="toast" role="status"></div>
+<div cl ass="toast" id="toast" role="status"></div>
 
-<script src="js/AFrameController.js"></script>
+<script type="module" src="js/AFrameController.js"></script>
 <script src="app.js"></script>
+
 </body>
 </html>

@@ -2,6 +2,7 @@ import { createSuite, assert, loadKnowledge } from './test-harness.js';
 import { InferenceEngine, combineCF } from '../js/InferenceEngine.js';
 import { Explainability } from '../js/Explainability.js';
 import { AcademicAdvisor } from '../js/AcademicAdvisor.js';
+import { BilingualAdvisor } from '../js/BilingualAdvisor.js';
 
 export async function runRulesTests() {
   const data = await loadKnowledge();
@@ -171,6 +172,43 @@ export async function runRulesTests() {
     assert.includes(r.visualizationData.highlightNodes, 'COM 112');
     assert.ok(r.prerequisites.some((p) => p.code === 'COM 211'));
   });
+  suite.test('credit-transfer guidance is procedural and explicitly unverified', () => {
+    const r = advisor.answerStudentQuestion('How can I transfer credits from another university?', {});
+    assert.equal(r.intent, 'credit_transfer_guidance');
+    assert.equal(r.decisionStatus, 'information');
+    assert.ok(r.policyReferences.length > 0);
+    assert.ok(r.policyReferences.every((ref) => ref.verified === false));
+    assert.ok(/minimum grade|maximum transferable credits/i.test(r.answer));
+    assert.ok(/TO BE CONFIRMED/.test(r.answer));
+  });
+  suite.test('academic-leave guidance cites the official form listing without inventing rules', () => {
+    const r = advisor.answerStudentQuestion('How do I apply for academic leave?', {});
+    assert.equal(r.intent, 'academic_leave_guidance');
+    assert.ok(r.policyReferences.some((ref) => ref.handbookReference === 'https://karu.ac.ke/featured-downloads/'));
+    assert.ok(/not verified|not confirmed|TO BE CONFIRMED/i.test(r.answer));
+  });
+  suite.test('supplementary guidance distinguishes the historical notice from current rules', () => {
+    const r = advisor.answerStudentQuestion('What happens if I fail my supplementary exam?', {});
+    assert.equal(r.intent, 'supplementary_guidance');
+    assert.ok(/2024\/2025/.test(r.answer));
+    assert.ok(/current|confirmed|verified/i.test(r.answer));
+    assert.equal(r.decisionStatus, 'information');
+  });
+  suite.test('Kiswahili policy guidance keeps language, certainty and references', () => {
+    const localized = new BilingualAdvisor(advisor);
+    const r = localized.answerStudentQuestion('Ninaombaje likizo ya masomo?', {});
+    assert.equal(r.intent, 'academic_leave_guidance');
+    assert.equal(r.responseLanguage, 'sw');
+    assert.ok(/Academic Registry/.test(r.answer));
+    assert.ok(r.policyReferences.length > 0);
+    assert.ok(typeof r.confidence === 'number');
+  });
+  suite.test('eligibility result retains target course and node statuses for visualization', () => {
+    const r = advisor.answerStudentQuestion('Can I register for COM 316?', profile);
+    assert.equal(r.decisionStatus, 'eligible');
+    assert.equal(r.visualizationData.targetCourse, 'COM 316');
+    assert.equal(r.visualizationData.nodeStatuses['COM 316'], 'target');
+  });
   suite.test('E2E progression: low GPA → probation', () => {
     const r = advisor.answerStudentQuestion('Can I proceed to next year? My GPA is 1.5', { outstandingFailedUnits: 1, consecutiveProbationSemesters: 0 });
     assert.equal(r.outcome.value, 'academic_probation'); assert.equal(r.decisionStatus, 'ineligible');
@@ -179,6 +217,10 @@ export async function runRulesTests() {
     const a = await AcademicAdvisor.create({ basePath: './does-not-exist/', fetchImpl: async () => ({ ok: false, status: 404 }) });
     const r = a.answerStudentQuestion('Can I register for COM 316?', {});
     assert.equal(r.decisionStatus, 'uncertain'); assert.ok(a.getLoadWarnings().length > 0);
+    const status = a.getKnowledgeStatus();
+    assert.equal(status.ok, false);
+    assert.deepEqual(status.failedFiles.sort(), ['courses.json', 'intents.json', 'kb.json', 'regulations.json']);
+    assert.ok(status.warnings.length > 0);
   });
   return suite.run();
 }

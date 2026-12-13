@@ -1,27 +1,13 @@
 /* =====================================================================
    UniGuide AI - app.js  (FRONTEND ONLY)
 
-   INTEGRATION GUIDE FOR THE NLP / EXPERT SYSTEM TEAMMATE
+   FRONTEND INTEGRATION
    ---------------------------------------------------------------------
-   All communication with the backend goes through ONE object:
-       UniGuideAdapter.ask(query, context)  ->  Promise<NormalizedResult>
-
-   Two ways to connect (set mode to "live" in Settings or CONFIG.mode):
-     A) Define  window.UniGuideBackend = { process: async (query, ctx) => rawResponse }
-        before app.js loads (or at any time before the first live query).
-     B) Run an HTTP API; the adapter POSTs { query, context } as JSON to
-        CONFIG.endpoint and expects a JSON body back.
-
-   Whatever shape the backend returns, adjust ONLY UniGuideAdapter.normalize().
-   It maps the raw response to this internal shape:
-     { query, intent, entities:{course_code,...}, answer, decision,
-       explanation, firedRules:[string | {id,name,description,cf}],
-       certaintyFactor:0..1|null, handbookReference, source, mock:boolean }
-
-   After each answer the frontend:
-     - renders the chat bubble + the WHY/HOW panel,
-     - fires document event "uniguide:response" (detail = NormalizedResult),
-     - tells the 3D scene to react (UniGuide3D.react(result)).
+   Live mode calls the in-browser JavaScript AcademicAdvisor directly.
+   The adapter normalizes its result for the existing chat and WHY/HOW UI.
+   Mock mode remains available for demonstrations; no HTTP backend is used.
+   After each answer the frontend fires "uniguide:response" and passes the
+   advisor's original visualization data to the optional A-Frame controller.
    ===================================================================== */
 (() => {
   'use strict';
@@ -42,10 +28,30 @@
   }
 
   /* ---------- Configuration ---------- */
-  const CONFIG = Object.assign({ mode: 'mock', endpoint: 'http://localhost:5000/api/query', timeoutMs: 8000 }, store.get('uniguide.config', {}));
+  const CONFIG = Object.assign({ mode: 'mock' }, store.get('uniguide.config', {}));
+  delete CONFIG.endpoint;
+
+  const advisorReady = Promise.all([
+    import('./js/AcademicAdvisor.js'),
+    import('./js/BilingualAdvisor.js')
+  ]).then(async ([advisorModule, bilingualModule]) => {
+    const coreAdvisor = await advisorModule.AcademicAdvisor.create({ basePath: './knowledge/' });
+    return { advisor: new bilingualModule.BilingualAdvisor(coreAdvisor) };
+  }).catch(error => ({ error }));
+
+  const sceneControllerReady = import('./js/AFrameController.js')
+    .then(({ AFrameController }) => new AFrameController({ scene: document.querySelector('#ar-scene') }))
+    .then(controller => {
+      window.UniGuide3D = controller;
+      return controller;
+    })
+    .catch(error => {
+      console.error('A-Frame integration is unavailable:', error);
+      return null;
+    });
 
   /* ---------- DEMONSTRATION DATA (NOT official curriculum) ---------- */
-  const COURSES = [
+  let COURSES = [
     { code: 'COM 111', title: 'Introduction to Programming', year: 1, prereqs: [], about: 'Foundation programming concepts.' },
     { code: 'MAT 111', title: 'Foundation Mathematics', year: 1, prereqs: [], about: 'Basic mathematics for computing.' },
     { code: 'COM 211', title: 'Data Structures', year: 2, prereqs: ['COM 111'], about: 'Lists, trees, graphs and their algorithms.' },
@@ -55,7 +61,23 @@
     { code: 'COM 316', title: 'Artificial Intelligence and Expert Systems', year: 3, prereqs: ['COM 211', 'MAT 211'], about: 'Knowledge representation, rule-based reasoning and NLP basics.' },
     { code: 'COM 411', title: 'Machine Learning', year: 4, prereqs: ['COM 316'], about: 'Learning algorithms and evaluation.' }
   ];
-  const byCode = Object.fromEntries(COURSES.map(c => [c.code, c]));
+  let byCode = Object.fromEntries(COURSES.map(c => [c.code, c]));
+  function useAdvisorCatalog(advisor) {
+    const courses = advisor.getCourses();
+    if (!courses.length) return false;
+
+    COURSES = courses.map(course => ({
+      code: course.code,
+      title: course.name || course.code,
+      year: course.yearOfStudy || 0,
+      prereqs: Array.isArray(course.prerequisites) ? course.prerequisites : [],
+      credits: course.credits || 0,
+      offeredSemesters: Array.isArray(course.offeredSemesters) ? course.offeredSemesters : [],
+      about: `${course.credits || 0} credits`
+    }));
+    byCode = Object.fromEntries(COURSES.map(course => [course.code, course]));
+    return true;
+  }
   const normCode = s => { const m = String(s || '').toUpperCase().match(/([A-Z]{3})\s*-?\s*(\d{3})/); return m ? `${m[1]} ${m[2]}` : ''; };
   const ancestors = (code, seen = new Set()) => { (byCode[code]?.prereqs || []).forEach(p => { if (!seen.has(p)) { seen.add(p); ancestors(p, seen); } }); return seen; };
   const dependents = code => COURSES.filter(c => c.prereqs.includes(code)).map(c => c.code);
@@ -76,55 +98,108 @@
   const UniGuideAdapter = {
     async ask(query, context = {}) {
       try {
-        const raw = CONFIG.mode === 'live' ? await this.callBackend(query, context) : await this.callMock(query);
+        const raw = CONFIG.mode === 'live' ? await this.callAdvisor(query, context) : await this.callMock(query);
         return this.normalize(raw, query);
       } catch (err) {
         return this.errorResult(query, err);
       }
     },
 
-    /** LIVE: use window.UniGuideBackend.process if present, otherwise POST to endpoint. */
-    async callBackend(query, context) {
-      if (window.UniGuideBackend && typeof window.UniGuideBackend.process === 'function') {
-        return window.UniGuideBackend.process(query, context);
+    /** LIVE: call the existing JavaScript AcademicAdvisor directly. */
+    async callAdvisor(query, context = {}) {
+      const loaded = await advisorReady;
+      if (loaded.error || !loaded.advisor) {
+        throw new Error(`AcademicAdvisor could not be initialized: ${loaded.error?.message || 'advisor unavailable'}`);
       }
-      const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), CONFIG.timeoutMs);
-      try {
-        const res = await fetch(CONFIG.endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, context }), signal: ctl.signal });
-        if (!res.ok) throw new Error(`Backend responded with HTTP ${res.status}`);
-        return await res.json();
-      } finally { clearTimeout(timer); }
+
+      const status = loaded.advisor.getKnowledgeStatus();
+      if (!status.ok) {
+        const error = new Error('The academic knowledge base could not be loaded. No academic decision was made.');
+        error.failedFiles = status.failedFiles;
+        error.knowledgeWarnings = status.warnings;
+        throw error;
+      }
+
+      return loaded.advisor.answerStudentQuestion(
+        query,
+        context.studentProfile || {},
+        context.providedFacts || {},
+        context.options || {}
+      );
     },
 
-    /** Map ANY backend response shape to the internal shape. Edit this when joining the teams. */
+    /** Preserve advisor output while adapting the fields used by the existing frontend. */
     normalize(raw, query) {
       const r = raw || {};
-      const decision = r.decision ?? r.recommendation ?? '';
-      const explanation = r.explanation ?? r.why ?? '';
+      const entities = Array.isArray(r.entities)
+        ? Object.fromEntries(r.entities.map(({ type, value }) => [type === 'courseCode' ? 'course_code' : type, value]))
+        : (r.entities && typeof r.entities === 'object' ? { ...r.entities } : {});
+      if (entities.courseCode && !entities.course_code) entities.course_code = entities.courseCode;
+
+      const references = Array.isArray(r.policyReferences) ? r.policyReferences : [];
+      const handbookReference = references
+        .map(ref => `${ref.id}: ${ref.title}${ref.handbookReference ? ` (${ref.handbookReference})` : ''}`)
+        .join('; ');
+      const firedRules = Array.isArray(r.ruleChain) && r.ruleChain.length
+        ? r.ruleChain
+        : (Array.isArray(r.matchedRules) ? r.matchedRules : (Array.isArray(r.rules) ? r.rules : []));
+      const explanation = [r.explanation, r.whyExplanation, r.howExplanation].filter(Boolean).join('\n\n');
+
       return {
-        query: r.query ?? query,
+        ...r,
+        query: r.question ?? r.query ?? query,
         intent: r.intent ?? 'unknown',
-        entities: r.entities && typeof r.entities === 'object' ? r.entities : {},
-        answer: r.answer ?? r.response ?? ([decision, explanation].filter(Boolean).join('. ') || 'The system returned no answer.'),
-        decision,
-        explanation,
-        firedRules: Array.isArray(r.firedRules) ? r.firedRules : (Array.isArray(r.rules) ? r.rules : []),
+        entities,
+        answer: r.answer ?? r.response ?? 'The system returned no answer.',
+        decision: r.decision ?? r.outcome?.label ?? r.decisionStatus ?? r.recommendation ?? '',
+        explanation: explanation || r.why || '',
+        firedRules,
         certaintyFactor: typeof r.certaintyFactor === 'number' ? r.certaintyFactor : (typeof r.cf === 'number' ? r.cf : null),
-        handbookReference: r.handbookReference ?? r.reference ?? '',
-        source: r.source ?? (CONFIG.mode === 'live' ? 'Expert system' : 'Mock mode'),
+        handbookReference: r.handbookReference ?? r.reference ?? handbookReference,
+        source: r.source ?? (r.decisionStatus ? 'JavaScript AcademicAdvisor' : (CONFIG.mode === 'live' ? 'JavaScript AcademicAdvisor' : 'Mock mode')),
         mock: !!r.mock
       };
     },
 
     errorResult(query, err) {
-      return { query, intent: 'error', entities: {}, answer: `Sorry, I could not get an answer (${err.message}). Check the backend connection in Settings.`, decision: 'No decision', explanation: String(err.message), firedRules: [], certaintyFactor: null, handbookReference: '', source: 'Frontend error handler', mock: false, error: true };
+      const details = [
+        ...(err.failedFiles || []).map(file => `Failed knowledge file: ${file}`),
+        ...(err.knowledgeWarnings || [])
+      ];
+      const loadFailure = Array.isArray(err.failedFiles);
+      const answer = loadFailure
+        ? 'The academic knowledge base could not be loaded, so no academic decision was made.'
+        : `The JavaScript AcademicAdvisor could not be initialized, so no academic decision was made. ${err.message}`;
+      return {
+        query,
+        intent: 'error',
+        entities: {},
+        answer: details.length ? `${answer}\n${details.join('\n')}` : answer,
+        decision: 'No decision',
+        explanation: details.join('\n') || String(err.message),
+        firedRules: [],
+        certaintyFactor: null,
+        handbookReference: '',
+        source: 'JavaScript advisor error',
+        mock: false,
+        error: true,
+        warnings: err.knowledgeWarnings || []
+      };
     },
 
     async health() {
-      if (CONFIG.mode === 'mock') return { ok: true, message: 'Mock mode is active (no backend needed).' };
-      if (window.UniGuideBackend && typeof window.UniGuideBackend.process === 'function') return { ok: true, message: 'window.UniGuideBackend.process found.' };
-      try { const ctl = new AbortController(); setTimeout(() => ctl.abort(), 4000); await fetch(CONFIG.endpoint, { method: 'OPTIONS', signal: ctl.signal }); return { ok: true, message: 'Endpoint reachable.' }; }
-      catch (e) { return { ok: false, message: `Cannot reach ${CONFIG.endpoint}` }; }
+      const loaded = await advisorReady;
+      if (loaded.error || !loaded.advisor) {
+        return { ok: false, message: `AcademicAdvisor could not be initialized: ${loaded.error?.message || 'advisor unavailable'}` };
+      }
+
+      const status = loaded.advisor.getKnowledgeStatus();
+      const lines = [
+        `Knowledge base status: ${status.ok ? 'READY' : 'NOT READY'}`,
+        ...Object.entries(status.files).map(([file, value]) => `${file}: ${value}`),
+        ...status.warnings.map(warning => `Warning: ${warning}`)
+      ];
+      return { ok: status.ok, message: lines.join('\n') };
     },
 
     /* ---------- MOCK MODE (demonstration responses only) ---------- */
@@ -155,7 +230,13 @@
         answer: 'Demo answer: progression depends on completing the required units; outstanding units may need to be cleared first.',
         firedRules: [{ id: 'DEMO-PR-1', description: 'IF all required units passed THEN progress to next year' }], certaintyFactor: 0.7 };
       if (/prerequisite|register|eligible|\bcom\s?\d{3}\b|\bmat\s?\d{3}\b/.test(q)) {
-        const c = byCode[code] || byCode['COM 316'];
+        if (!code) {
+          return { ...base, intent: 'prerequisite_info', decision: 'Course code required', explanation: 'A course code is required to look up its demonstration prerequisites.', answer: 'Which unit do you mean? Please include a course code such as COM 316.', firedRules: [], certaintyFactor: null };
+        }
+        const c = byCode[code];
+        if (!c) {
+          return { ...base, intent: 'unknown', decision: 'Course not found in demonstration catalogue', explanation: `The demonstration catalogue does not contain ${code}.`, answer: `I could not find ${code} in the demonstration course catalogue. Check the course code or try a listed course.`, firedRules: [], certaintyFactor: null };
+        }
         const pre = c.prereqs;
         return { ...base, entities: { course_code: c.code }, intent: 'course_registration',
           decision: pre.length ? `Eligible if you have passed: ${pre.join(', ')} (demo)` : 'No prerequisites listed (demo)',
@@ -201,39 +282,65 @@
 
   function showTyping() {
     const m = addMessage('ai', '<span class="typing"><span></span><span></span><span></span></span>');
-    m.el.id = 'typing-msg'; return m.el;
+    m.el.id = 'typing-msg';
+    return m.el;
   }
 
   function welcome() {
-    addMessage('ai', 'Hello! I am UniGuide AI. Ask me about prerequisites, examinations, progression, academic leave or credit transfer.<br><small class="muted">Currently in MOCK MODE: answers are demonstration data.</small>');
+    const modeMessage = CONFIG.mode === 'mock'
+      ? 'Currently in MOCK MODE: answers are demonstration data.'
+      : 'Using the JavaScript NLP and expert-system advisor. Rules and regulations are illustrative.';
+    addMessage('ai', `Hello! I am UniGuide AI. Ask me about prerequisites, examinations, progression, academic leave or credit transfer.<br><small class="muted">${esc(modeMessage)}</small>`);
   }
 
   async function sendQuery(text) {
-    text = (text || '').trim();
+    text = String(text ?? '').trim();
     if (!text || state.busy) return;
     if (state.view !== 'assistant') navigate('assistant');
-    state.busy = true; $('#send-btn').disabled = true;
+    state.busy = true;
+    const sendButton = $('#send-btn');
+    const input = $('#chat-input');
+    sendButton.disabled = true;
     addMessage('user', textToHtml(text));
     pushRecent(text);
-    const input = $('#chat-input'); input.value = ''; autoGrow();
-    const typing = showTyping();
+    input.value = '';
+    autoGrow();
 
-    const result = await UniGuideAdapter.ask(text, { selectedCourse: state.selected });
+    let typing;
+    try {
+      typing = showTyping();
+      const result = await UniGuideAdapter.ask(text, {
+        selectedCourse: state.selected,
+        studentProfile: {},
+        providedFacts: {},
+        options: {}
+      });
 
-    typing.remove();
-    const m = addMessage('ai', `${textToHtml(result.answer)}${result.mock ? '<br><small class="muted"><i class="fa-solid fa-flask"></i> Demo response</small>' : ''}<br><button class="why-link"><i class="fa-solid fa-brain"></i> Why / How</button>`, { error: result.error });
-    state.results.set(m.id, result);
-    m.el.querySelector('.why-link').addEventListener('click', () => renderExplain(result));
-    renderExplain(result);
-    reactToResult(result);
-    state.busy = false; $('#send-btn').disabled = false; input.focus();
+      typing.remove();
+      const m = addMessage('ai', `${textToHtml(result.answer)}${result.mock ? '<br><small class="muted"><i class="fa-solid fa-flask"></i> Demo response</small>' : ''}<br><button class="why-link"><i class="fa-solid fa-brain"></i> Why / How</button>`, { error: result.error });
+      state.results.set(m.id, result);
+      m.el.querySelector('.why-link').addEventListener('click', () => renderExplain(result));
+      renderExplain(result);
+      reactToResult(result);
+    } catch (error) {
+      typing?.remove();
+      const result = UniGuideAdapter.errorResult(text, error);
+      const m = addMessage('ai', `${textToHtml(result.answer)}<br><button class="why-link"><i class="fa-solid fa-brain"></i> Why / How</button>`, { error: true });
+      state.results.set(m.id, result);
+      m.el.querySelector('.why-link').addEventListener('click', () => renderExplain(result));
+      renderExplain(result);
+    } finally {
+      state.busy = false;
+      sendButton.disabled = false;
+      input.focus();
+    }
   }
 
   function reactToResult(result) {
     document.dispatchEvent(new CustomEvent('uniguide:response', { detail: result }));
     const code = normCode(result.entities?.course_code || result.entities?.courseCode);
     if (code && byCode[code]) selectCourse(code, { quiet: true });
-    if (window.UniGuide3D) window.UniGuide3D.react(result);
+    sceneControllerReady.then(controller => controller?.react(result));
   }
 
   function clearChat() { $('#chat-log').innerHTML = ''; state.results.clear(); resetExplain(); welcome(); toast('Conversation cleared'); }
@@ -384,15 +491,19 @@
     $$('[data-mode-pill]').forEach(p => { const live = CONFIG.mode === 'live'; p.classList.toggle('live', live); p.innerHTML = live ? '<i class="fa-solid fa-plug"></i> LIVE' : '<i class="fa-solid fa-flask"></i> MOCK MODE'; });
   }
   function initSettings() {
-    $('#set-mode').value = CONFIG.mode; $('#set-endpoint').value = CONFIG.endpoint;
+    $('#set-mode').value = CONFIG.mode;
     $('#set-save').addEventListener('click', () => {
-      CONFIG.mode = $('#set-mode').value; CONFIG.endpoint = $('#set-endpoint').value.trim() || CONFIG.endpoint;
-      store.set('uniguide.config', { mode: CONFIG.mode, endpoint: CONFIG.endpoint }); updateModePills(); toast('Settings saved');
+      CONFIG.mode = $('#set-mode').value;
+      store.set('uniguide.config', { mode: CONFIG.mode });
+      updateModePills();
+      toast('Settings saved');
     });
     $('#set-test').addEventListener('click', async () => {
-      const st = $('#set-status'); st.textContent = 'Testing...';
-      CONFIG.mode = $('#set-mode').value; CONFIG.endpoint = $('#set-endpoint').value.trim() || CONFIG.endpoint;
-      const h = await UniGuideAdapter.health(); st.textContent = (h.ok ? 'OK: ' : 'Failed: ') + h.message;
+      const status = $('#set-status');
+      status.style.whiteSpace = 'pre-line';
+      status.textContent = 'Testing AcademicAdvisor and knowledge files...';
+      const health = await UniGuideAdapter.health();
+      status.textContent = `${health.ok ? 'OK: ' : 'Failed: '}${health.message}`;
     });
     $('#set-reset-history').addEventListener('click', () => { state.recent = []; store.set('uniguide.recent', []); renderRecent(); toast('Saved history cleared'); });
     updateModePills();
@@ -426,14 +537,43 @@
   }
 
   /* ---------- Init ---------- */
-  function init() {
+  async function init() {
+    const loaded = await advisorReady;
+    if (loaded.error) {
+      console.error('AcademicAdvisor could not be initialized:', loaded.error);
+    } else if (loaded.advisor.getKnowledgeStatus().ok) {
+      useAdvisorCatalog(loaded.advisor);
+    }
+
     $('#course-list').innerHTML = COURSES.map(c => `<option value="${c.code}">${esc(c.title)}</option>`).join('');
     $('#course-chips').innerHTML = COURSES.map(c => `<button class="chip" data-course="${c.code}">${c.code}</button>`).join('');
     $('#suggestions').innerHTML = SUGGESTIONS.map(s => `<button class="chip" data-ask="${esc(s)}">${esc(s)}</button>`).join('');
     wire(); renderRecent(); renderExams(); initSections(); initSettings(); welcome(); renderExplorerInfo(null);
-    selectCourse('COM 316', { quiet: true });
-    if (window.UniGuide3D) window.UniGuide3D.init({ courses: COURSES, onSelect: code => selectCourse(code, { from3d: true }), onBack: () => navigate('dashboard') });
+    const controller = await sceneControllerReady;
+    if (controller) {
+      try {
+        const sceneReady = await controller.init({
+          courses: COURSES,
+          onSelect: code => selectCourse(code, { from3d: true }),
+          onBack: () => navigate('dashboard')
+        });
+        $('#scene-fallback').hidden = sceneReady;
+        if (!sceneReady) console.warn('3D visualization is unavailable; chat and the prerequisite tree remain available.');
+      } catch (error) {
+        console.error('A-Frame scene initialization failed:', error);
+        $('#scene-fallback').hidden = false;
+      }
+    } else {
+      $('#scene-fallback').hidden = false;
+    }
+    if (byCode['COM 316']) selectCourse('COM 316', { quiet: true });
+    else if (COURSES.length) selectCourse(COURSES[0].code, { quiet: true });
     navigate(TITLES[location.hash.slice(1)] ? location.hash.slice(1) : 'dashboard');
   }
-  document.addEventListener('DOMContentLoaded', init);
+  document.addEventListener('DOMContentLoaded', () => {
+    init().catch(error => {
+      console.error('UniGuide AI initialization failed:', error);
+      toast(`Application initialization failed: ${error.message}`);
+    });
+  });
 })();

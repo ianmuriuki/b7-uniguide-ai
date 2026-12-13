@@ -97,7 +97,7 @@
     {
       "id": "unit_registration", "label": "Unit registration eligibility",
       "keywords": ["register", "unit"],
-      "phrases": ["register for unit", "can i register", "unit registration", "take this unit", "sajili unit", "kuandikisha somo", "kusajili kozi", "naeza reg"],
+      "phrases": ["register for unit", "can i register", "unit registration", "take this unit", "can i take a unit before passing its prerequisite", "take a unit concurrently", "register concurrently", "register without passing prerequisite", "system rejected my unit", "sajili unit", "kuandikisha somo", "kusajili kozi", "naeza reg"],
       "examples": {
         "en": ["Can I register for COM 316 this semester?", "Am I allowed to enrol in COM 411?", "Do I qualify to take COM 316?"],
         "sw": ["Naweza kusajili COM 316 muhula huu?", "Nataka kuandikisha somo la COM 411"],
@@ -119,7 +119,7 @@
     {
       "id": "supplementary_exam", "label": "Supplementary examination",
       "keywords": ["supplementary"],
-      "phrases": ["supplementary exam", "do a supp", "supp exam", "mtihani wa nyongeza", "naeza do sup", "can i sit supplementary"],
+      "phrases": ["supplementary exam", "do a supp", "supp exam", "what happens if i fail my supplementary", "failed my supplementary exam", "supplementary exam registration", "supplementary exam fee", "mtihani wa nyongeza", "naeza do sup", "can i sit supplementary"],
       "examples": {
         "en": ["Am I eligible for a supplementary exam?", "I got 38% in COM 316, can I do a supplementary?"],
         "sw": ["Naweza fanya mtihani wa nyongeza?", "Nimepata alama 38, naweza kufanya nyongeza?"],
@@ -163,10 +163,10 @@
     {
       "id": "academic_leave", "label": "Academic leave",
       "keywords": ["leave"],
-      "phrases": ["academic leave", "defer studies", "take a break", "likizo ya masomo", "kuahirisha masomo", "nataka kusimama masomo"],
+      "phrases": ["academic leave", "defer studies", "take a break", "take a semester off", "semester off", "return from academic leave", "return to study after leave", "resume studies after leave", "likizo ya masomo", "kuahirisha masomo", "nataka kusimama masomo"],
       "examples": {
-        "en": ["Can I take academic leave for 2 semesters?", "How do I defer my studies?"],
-        "sw": ["Naweza kuomba likizo ya masomo kwa muhula mbili?", "Nataka kuahirisha masomo yangu"],
+        "en": ["Can I take academic leave for 2 semesters?", "How do I defer my studies?", "Can I take a semester off?", "What happens when I return from academic leave?"],
+        "sw": ["Naweza kuomba likizo ya masomo kwa muhula mbili?", "Nataka kuahirisha masomo yangu", "Ninafanyaje nikirudi baada ya likizo ya masomo?"],
         "sheng": ["Naeza take leave ya masomo?", "Nataka kuahirisha masomo sem moja"]
       },
       "requiredEntities": [], "entityBoosts": { "duration": 0.15 }
@@ -174,13 +174,57 @@
     {
       "id": "credit_transfer", "label": "Credit transfer",
       "keywords": ["transfer", "credit"],
-      "phrases": ["credit transfer", "transfer credits", "transfer from another university", "kuhamisha alama", "exemption from unit"],
+      "phrases": ["credit transfer", "transfer credits", "transfer from another university", "recognise units from another institution", "recognize units from another institution", "credit transfer documents", "credit transfer deadline", "credit transfer application procedure", "kuhamisha alama", "exemption from unit"],
       "examples": {
         "en": ["Can I transfer credits from another university?", "I want an exemption for a unit I did at a college"],
         "sw": ["Naweza kuhamisha alama kutoka chuo kingine?", "Nataka kuhamia Karatina kutoka chuo kingine"],
         "sheng": ["Naeza transfer credits kutoka uni ingine?", "Nataka exemption ya unit nilifanya college"]
       },
       "requiredEntities": [], "entityBoosts": { "credit": 0.05 }
+    },
+    {
+      "id": "credit_transfer_guidance", "label": "Credit transfer procedure and requirements",
+      "keywords": ["transfer", "credit", "procedure", "document"],
+      "phrases": ["how can i transfer credits from another university", "credit transfer documents", "credit transfer application procedure", "credit transfer minimum grade", "maximum transferable credits", "credit transfer deadline", "recognise units from another institution", "recognize units from another institution", "requirements for transferring credits"],
+      "examples": {
+        "en": ["How can I transfer credits from another university?", "Which documents should I prepare for a credit transfer?", "What is the credit-transfer application procedure?"],
+        "sw": ["Ninawezaje kuomba uhamisho wa credits kutoka chuo kingine?", "Ni nyaraka gani niandae kwa uhamisho wa credits?"],
+        "sheng": ["Naeza transfer credits aje kutoka uni ingine?", "Nahitaji documents gani kuapply credit transfer?"]
+      },
+      "requiredEntities": [], "entityBoosts": {}
+    },
+    {
+      "id": "supplementary_guidance", "label": "Supplementary examination guidance",
+      "keywords": ["supplementary", "exam", "fail"],
+      "phrases": ["what is a supplementary examination", "what happens if i fail my supplementary exam", "failed my supplementary exam", "how do i apply for a supplementary exam", "supplementary examination fee", "supplementary examination deadline", "difference between special and supplementary examinations"],
+      "examples": {
+        "en": ["What happens if I fail my supplementary exam?", "How do I register for a supplementary examination?", "What is the difference between a special and supplementary examination?"],
+        "sw": ["Nini hutokea nikifeli mtihani wa supplementary?", "Ninaombaje au kujisajili kwa mtihani wa supplementary?"],
+        "sheng": ["Nikifail supp exam inafanyika nini?", "Naeza register sup aje?"]
+      },
+      "requiredEntities": [], "entityBoosts": {}
+    },
+    {
+      "id": "academic_leave_guidance", "label": "Academic leave application and return guidance",
+      "keywords": ["leave", "application", "semester"],
+      "phrases": ["how do i apply for academic leave", "can i take a semester off", "what happens when i return from academic leave", "return to study after leave", "resume studies after leave", "academic leave supporting documents", "academic leave duration"],
+      "examples": {
+        "en": ["How do I apply for academic leave?", "Can I take a semester off?", "What happens when I return from academic leave?"],
+        "sw": ["Ninaombaje likizo ya masomo?", "Nini hutokea nikirudi baada ya likizo ya masomo?"],
+        "sheng": ["Naeza apply leave ya masomo aje?", "Nikireturn baada ya leave ya masomo nafanya nini?"]
+      },
+      "requiredEntities": [], "entityBoosts": {}
+    },
+    {
+      "id": "prerequisite_guidance", "label": "Prerequisite and registration guidance",
+      "keywords": ["prerequisite", "concurrent", "registration"],
+      "phrases": ["what is a prerequisite unit", "can units be registered concurrently", "can i register units concurrently", "what happens if i fail a prerequisite", "registration system rejected my unit", "unit registration rejected because prerequisite"],
+      "examples": {
+        "en": ["What happens if I fail a prerequisite?", "Can I register two units concurrently?", "What should I do if registration rejects a unit because of a prerequisite?"],
+        "sw": ["Nifanye nini nikifeli unit ya sharti?", "Naweza kusajili units mbili kwa wakati mmoja?"],
+        "sheng": ["Nikifail prereq nifanye aje?", "System ikikataa unit juu ya prereq nifanye nini?"]
+      },
+      "requiredEntities": [], "entityBoosts": {}
     },
     {
       "id": "academic_progression", "label": "Academic progression",
