@@ -1,0 +1,237 @@
+{
+  "meta": {
+    "name": "UniGuide AI language and intent definitions",
+    "version": "1.0.0",
+    "notice": "Kiswahili and Sheng lists are a starter set. Sheng changes quickly; review with native speakers and extend."
+  },
+  "abbreviations": {
+    "plz": "please", "pls": "please", "u": "you", "ur": "your", "r": "are", "wat": "what", "wen": "when", "hw": "how",
+    "abt": "about", "cz": "because", "coz": "because", "bcoz": "because", "tmrw": "tomorrow", "yr": "year",
+    "cant": "cannot", "dont": "do not", "didnt": "did not", "havent": "have not", "hasnt": "has not",
+    "wasnt": "was not", "isnt": "is not", "wont": "will not", "shouldnt": "should not", "cgpa": "gpa"
+  },
+  "phraseReplacements": {
+    "pre requisite": "prerequisite", "pre req": "prereq", "grade point average": "gpa", "carry over": "carryover",
+    "re sit": "resit", "re take": "retake", "pass mark": "passmark", "cut off": "cutoff"
+  },
+  "stopWords": {
+    "en": ["a", "an", "the", "is", "are", "am", "was", "were", "be", "been", "to", "of", "in", "on", "at", "for", "with", "and", "or", "i", "my", "me", "we", "you", "your", "it", "its", "this", "that", "these", "those", "do", "does", "did", "have", "has", "had", "will", "would", "if", "so", "as", "by", "from", "about", "any", "some", "there", "they", "them", "he", "she", "his", "her", "just", "also", "please", "then", "than", "into", "up", "get", "got", "am", "im", "ive"],
+    "sw": ["na", "ya", "wa", "la", "za", "kwa", "ni", "katika", "hii", "huu", "hiyo", "huo", "hizi", "yangu", "wangu", "langu", "zangu", "yako", "wako", "au", "pia", "kama", "mimi", "wewe", "yeye", "sisi", "wao", "hapa", "huko", "pale", "ile", "ule", "tu", "basi", "hata", "kisha", "je", "gani", "ipi", "upi", "yetu", "wetu", "cha", "vya", "kuwa", "iko", "niko", "uko", "yupo", "nina", "una", "ana", "ina"]
+  },
+  "neverStop": ["not", "no", "never", "cannot", "can", "may", "must", "without", "none", "nor", "neither", "what", "when", "how", "why", "which", "who", "where", "before", "after", "until", "first", "second", "third", "twice", "only", "si", "sio", "hakuna", "hapana", "bila", "kabla", "baada", "lini", "vipi", "nini", "wapi", "sina", "hana", "hamna", "lakini", "ila"],
+  "negationCues": {
+    "en": ["not", "no", "never", "none", "cannot", "without", "neither", "nor", "nothing", "nobody", "hardly", "lack", "lacking", "lacks"],
+    "sw": ["hapana", "hakuna", "hamna", "sina", "hatuna", "hana", "si", "sio", "bila", "kamwe"]
+  },
+  "contrastWords": ["but", "however", "although", "though", "except", "lakini", "ila", "ingawa", "bali"],
+  "swahili": {
+    "subjectPrefixes": ["ni", "u", "a", "tu", "m", "wa", "si", "ha", "hatu", "ham", "hawa", "na"],
+    "negativeSubjectPrefixes": ["si", "ha", "hatu", "ham", "hawa"],
+    "tenseMarkers": ["na", "me", "li", "ta", "ku", "ja", "ki", "ka", "sha"],
+    "verbRoots": {
+      "lipa": "pay", "lipia": "pay", "feli": "fail", "kosa": "miss", "sajili": "register", "andikisha": "register",
+      "fanya": "sit", "hudhuria": "sit", "rudia": "retake", "omba": "apply", "maliza": "complete", "faulu": "pass",
+      "hamia": "transfer", "hamisha": "transfer", "ahirisha": "leave", "simama": "leave", "endelea": "progress",
+      "ruhusu": "allow", "weza": "allow"
+    }
+  },
+  "verbConcepts": ["register", "pay", "fail", "pass", "miss", "sit", "retake", "transfer", "leave", "apply", "complete", "allow", "progress"],
+  "lexicon": [
+    { "concept": "register", "en": ["register", "registered", "registering", "registration", "enrol", "enroll", "enrolled", "enrolment", "enrollment"], "sw": ["sajili", "kusajili", "kuandikisha", "andikisha", "usajili", "kuandikishwa"], "sheng": ["reg", "kureg"] },
+    { "concept": "unit", "en": ["unit", "units", "course", "courses", "module", "modules", "subject", "class"], "sw": ["kozi", "somo", "masomo", "darasa"], "sheng": [] },
+    { "concept": "prerequisite", "en": ["prerequisite", "prerequisites", "requirement", "requirements", "required", "corequisite"], "sw": ["mahitaji", "sharti", "masharti"], "sheng": ["prereq", "prereqs"] },
+    { "concept": "exam", "en": ["exam", "exams", "examination", "examinations", "test", "assessment", "paper"], "sw": ["mtihani", "mitihani"], "sheng": [] },
+    { "concept": "cat", "en": ["cat", "cats", "assignment"], "sw": [], "sheng": [] },
+    { "concept": "supplementary", "en": ["supplementary", "supplementaries", "supplement"], "sw": ["nyongeza"], "sheng": ["sup", "supps", "supp", "suppy"] },
+    { "concept": "special", "en": ["special"], "sw": ["maalum"], "sheng": [] },
+    { "concept": "retake", "en": ["retake", "retakes", "retaking", "retaken", "resit", "resits", "repeat", "repeating", "repeated", "redo"], "sw": ["rudia", "kurudia", "marudio", "kurudiwa", "nirudie"], "sheng": ["kurepeat"] },
+    { "concept": "carryover", "en": ["carryover", "carryovers"], "sw": [], "sheng": [] },
+    { "concept": "fail", "en": ["fail", "failed", "failing", "failure", "flunk", "flunked"], "sw": ["feli", "kufeli", "nimefeli", "umefeli", "alifeli"], "sheng": ["nimefail", "kufail", "kuflunk", "nimeflunk"] },
+    { "concept": "pass", "en": ["pass", "passed", "passing"], "sw": ["faulu", "kufaulu", "nimefaulu"], "sheng": [] },
+    { "concept": "miss", "en": ["miss", "missed", "missing", "absent", "absence"], "sw": ["kosa", "kukosa", "nimekosa", "nilikosa"], "sheng": [] },
+    { "concept": "sit", "en": ["sit", "sat", "sitting", "attend", "attended", "wrote", "write"], "sw": ["fanya", "kufanya", "hudhuria"], "sheng": [] },
+    { "concept": "medical", "en": ["sick", "ill", "illness", "hospital", "hospitalised", "hospitalized", "clinic", "malaria", "typhoid", "doctor", "medical"], "sw": ["mgonjwa", "ugonjwa", "hospitali", "daktari", "ugua"], "sheng": [] },
+    { "concept": "cause", "en": ["accident", "bereavement", "funeral", "death", "died", "emergency"], "sw": ["ajali", "msiba", "mazishi", "kifo", "dharura"], "sheng": [] },
+    { "concept": "evidence", "en": ["evidence", "letter", "document", "documents", "documentation", "receipt", "proof", "certificate", "slip"], "sw": ["cheti", "barua", "ushahidi", "stakabadhi"], "sheng": [] },
+    { "concept": "fee", "en": ["fee", "fees", "payment", "levy", "tuition"], "sw": ["ada", "karo", "malipo"], "sheng": [] },
+    { "concept": "balance", "en": ["balance", "arrears"], "sw": ["deni"], "sheng": [] },
+    { "concept": "pay", "en": ["pay", "paid", "paying", "cleared", "clear", "settle", "settled"], "sw": ["lipa", "kulipa", "nimelipa", "nimelipia", "kulipia"], "sheng": ["sort", "kusort"] },
+    { "concept": "leave", "en": ["leave", "deferment", "defer", "deferred", "suspend", "suspension", "break", "postpone", "postponement", "dormant"], "sw": ["likizo", "ahirisha", "kuahirisha", "kusimama", "kupumzika"], "sheng": [] },
+    { "concept": "transfer", "en": ["transfer", "transferring", "transferred", "exemption", "exempt", "recognition", "equivalent"], "sw": ["hamia", "kuhamia", "kuhamisha", "hamisha"], "sheng": [] },
+    { "concept": "credit", "en": ["credit", "credits", "cu", "cus"], "sw": [], "sheng": [] },
+    { "concept": "gpa", "en": ["gpa", "average", "grade", "grades"], "sw": ["wastani"], "sheng": [] },
+    { "concept": "mark", "en": ["mark", "marks", "score", "scored", "percent", "percentage", "pct", "threshold", "cutoff", "passmark"], "sw": ["alama", "asilimia"], "sheng": [] },
+    { "concept": "semester", "en": ["semester", "semesters", "sem", "sems", "term", "trimester"], "sw": ["muhula"], "sheng": [] },
+    { "concept": "year", "en": ["year", "years"], "sw": ["mwaka", "miaka"], "sheng": [] },
+    { "concept": "deadline", "en": ["deadline", "due", "date", "dates", "timeline", "schedule", "calendar", "timetable", "when"], "sw": ["mwisho", "tarehe", "ratiba", "lini"], "sheng": [] },
+    { "concept": "progress", "en": ["progress", "progression", "proceed", "promote", "promotion", "advance"], "sw": ["endelea", "kuendelea", "kupanda"], "sheng": [] },
+    { "concept": "probation", "en": ["probation", "discontinue", "discontinuation", "discontinued", "dismissal", "dismissed", "terminated"], "sw": [], "sheng": [] },
+    { "concept": "allow", "en": ["can", "could", "may", "allowed", "eligible", "eligibility", "qualify", "permitted", "entitled", "able", "possible"], "sw": ["naweza", "ninaweza", "ruhusiwa", "ruhusa", "naruhusiwa", "inawezekana"], "sheng": ["naeza", "naezi"] },
+    { "concept": "greeting", "en": ["hi", "hello", "hey", "greetings", "morning", "afternoon"], "sw": ["habari", "jambo", "hujambo", "mambo", "salamu"], "sheng": ["niaje", "sasa", "vipi", "wasup", "wassup"] },
+    { "concept": "regulation", "en": ["regulation", "regulations", "rule", "rules", "policy", "policies", "handbook", "clause"], "sw": ["sheria", "kanuni", "sera"], "sheng": [] },
+    { "concept": "transcript", "en": ["transcript", "transcripts"], "sw": [], "sheng": [] },
+    { "concept": "waiver", "en": ["waiver", "waived"], "sw": [], "sheng": [] },
+    { "concept": "recognised", "en": ["recognised", "recognized", "accredited"], "sw": [], "sheng": [] },
+    { "concept": "apply", "en": ["apply", "applied", "application", "request", "requested"], "sw": ["omba", "kuomba", "maombi"], "sheng": [] },
+    { "concept": "complete", "en": ["complete", "completed", "finish", "finished", "done"], "sw": ["maliza", "kumaliza", "nimemaliza"], "sheng": [] }
+  ],
+  "factCues": [
+    { "id": "FC01", "concepts": ["miss", "exam"], "fact": "missed_exam", "value": true, "flipOnNegation": false, "cf": 0.9 },
+    { "id": "FC02", "concepts": ["sit", "exam"], "fact": "missed_exam", "value": true, "polarity": "negated", "cf": 0.85 },
+    { "id": "FC03", "concepts": ["sit", "exam"], "fact": "missed_exam", "value": false, "polarity": "affirmed", "cf": 0.7 },
+    { "id": "FC04", "concepts": ["fail"], "fact": "course_failed", "value": true, "flipOnNegation": true, "cf": 0.85 },
+    { "id": "FC05", "concepts": ["pass"], "fact": "course_failed", "value": false, "flipOnNegation": true, "cf": 0.8 },
+    { "id": "FC06", "concepts": ["medical|cause"], "fact": "valid_reason", "value": true, "flipOnNegation": true, "cf": 0.8 },
+    { "id": "FC07", "concepts": ["medical"], "fact": "medical_grounds", "value": true, "flipOnNegation": true, "cf": 0.85 },
+    { "id": "FC08", "concepts": ["evidence"], "fact": "documented_evidence", "value": true, "flipOnNegation": true, "cf": 0.75 },
+    { "id": "FC09", "concepts": ["fee", "pay"], "fact": "fee_cleared", "value": true, "flipOnNegation": true, "cf": 0.75 },
+    { "id": "FC10", "concepts": ["balance"], "fact": "fee_cleared", "value": false, "flipOnNegation": true, "cf": 0.7 },
+    { "id": "FC11", "concepts": ["prerequisite", "pass|complete"], "fact": "prerequisites_met", "value": true, "flipOnNegation": true, "cf": 0.75 },
+    { "id": "FC12", "concepts": ["prerequisite", "miss"], "fact": "prerequisites_met", "value": false, "flipOnNegation": true, "cf": 0.75 },
+    { "id": "FC13", "concepts": ["transcript"], "fact": "transcript_provided", "value": true, "flipOnNegation": true, "cf": 0.7 },
+    { "id": "FC14", "concepts": ["leave", "medical|cause"], "fact": "leave_reason_valid", "value": true, "flipOnNegation": true, "cf": 0.7 },
+    { "id": "FC15", "concepts": ["waiver"], "fact": "prerequisite_waiver", "value": true, "flipOnNegation": true, "cf": 0.75 },
+    { "id": "FC16", "concepts": ["recognised"], "fact": "source_institution_recognised", "value": true, "flipOnNegation": true, "cf": 0.7 }
+  ],
+  "intents": [
+    {
+      "id": "unit_registration", "label": "Unit registration eligibility",
+      "keywords": ["register", "unit"],
+      "phrases": ["register for unit", "can i register", "unit registration", "take this unit", "sajili unit", "kuandikisha somo", "kusajili kozi", "naeza reg"],
+      "examples": {
+        "en": ["Can I register for COM 316 this semester?", "Am I allowed to enrol in COM 411?", "Do I qualify to take COM 316?"],
+        "sw": ["Naweza kusajili COM 316 muhula huu?", "Nataka kuandikisha somo la COM 411"],
+        "sheng": ["Naeza reg COM 316 sem hii?", "Nataka kureg unit ya COM 411"]
+      },
+      "requiredEntities": ["courseCode"], "entityBoosts": { "courseCode": 0.1 }
+    },
+    {
+      "id": "prerequisite_info", "label": "Prerequisite information",
+      "keywords": ["prerequisite"],
+      "phrases": ["what are the prerequisites", "prerequisite for", "required before", "units before", "mahitaji ya kabla", "prereq ya"],
+      "examples": {
+        "en": ["What are the prerequisites for COM 316?", "Which units must I pass before COM 411?"],
+        "sw": ["Mahitaji ya kabla ya COM 316 ni yapi?", "Masharti ya somo la COM 411 ni gani?"],
+        "sheng": ["Prereq ya COM 316 ni gani?", "Prereqs za COM 411 ni nini?"]
+      },
+      "requiredEntities": ["courseCode"], "entityBoosts": { "courseCode": 0.1 }
+    },
+    {
+      "id": "supplementary_exam", "label": "Supplementary examination",
+      "keywords": ["supplementary"],
+      "phrases": ["supplementary exam", "do a supp", "supp exam", "mtihani wa nyongeza", "naeza do sup", "can i sit supplementary"],
+      "examples": {
+        "en": ["Am I eligible for a supplementary exam?", "I got 38% in COM 316, can I do a supplementary?"],
+        "sw": ["Naweza fanya mtihani wa nyongeza?", "Nimepata alama 38, naweza kufanya nyongeza?"],
+        "sheng": ["Naeza do sup ya COM 316?", "Nimepata 38, naeza do supps?"]
+      },
+      "requiredEntities": [], "entityBoosts": { "examType:supplementary": 0.35, "mark": 0.05 }
+    },
+    {
+      "id": "special_exam", "label": "Special examination",
+      "keywords": ["special"],
+      "phrases": ["special exam", "special examination", "mtihani maalum", "missed exam because sick", "nilikosa mtihani nilikuwa mgonjwa"],
+      "examples": {
+        "en": ["I missed my exam because I was sick, can I get a special exam?", "How do I apply for a special examination?"],
+        "sw": ["Nilikosa mtihani kwa sababu nilikuwa mgonjwa, naweza kupata mtihani maalum?", "Nataka kuomba mtihani maalum"],
+        "sheng": ["Nilikosa exam sababu nilikuwa mgonjwa, naeza pata special?", "Nataka special exam"]
+      },
+      "requiredEntities": [], "entityBoosts": { "examType:special": 0.35 }
+    },
+    {
+      "id": "retake", "label": "Retaking a unit",
+      "keywords": ["retake", "carryover"],
+      "phrases": ["retake the unit", "retake exam", "repeat the unit", "carryover unit", "kurudia somo", "kurudia unit", "nirudie unit"],
+      "examples": {
+        "en": ["Do I have to retake COM 316?", "Can I repeat a unit I failed?"],
+        "sw": ["Je, lazima nirudie somo la COM 316?", "Naweza kurudia somo nililofeli?"],
+        "sheng": ["Lazima nirepeat unit ya COM 316?", "Nimefail COM 316, nirudie?"]
+      },
+      "requiredEntities": [], "entityBoosts": { "examType:retake": 0.35 }
+    },
+    {
+      "id": "exam_route_advice", "label": "What to do after failing or missing an exam",
+      "keywords": ["fail", "miss", "exam"],
+      "phrases": ["what should i do after failing", "failed exam what next", "nimefeli nifanye nini", "nimekosa exam nifanyeje", "special or retake", "retake or special", "supplementary or retake"],
+      "examples": {
+        "en": ["I failed COM 316, what are my options?", "Should I do a special exam or retake?"],
+        "sw": ["Nimefeli COM 316, nifanye nini?", "Nimekosa mtihani, nifanyeje?"],
+        "sheng": ["Nimefail COM 316, nifanye aje?", "Nimekosa exam, nifanyeje sasa?"]
+      },
+      "requiredEntities": [], "entityBoosts": { "mark": 0.1 }
+    },
+    {
+      "id": "academic_leave", "label": "Academic leave",
+      "keywords": ["leave"],
+      "phrases": ["academic leave", "defer studies", "take a break", "likizo ya masomo", "kuahirisha masomo", "nataka kusimama masomo"],
+      "examples": {
+        "en": ["Can I take academic leave for 2 semesters?", "How do I defer my studies?"],
+        "sw": ["Naweza kuomba likizo ya masomo kwa muhula mbili?", "Nataka kuahirisha masomo yangu"],
+        "sheng": ["Naeza take leave ya masomo?", "Nataka kuahirisha masomo sem moja"]
+      },
+      "requiredEntities": [], "entityBoosts": { "duration": 0.15 }
+    },
+    {
+      "id": "credit_transfer", "label": "Credit transfer",
+      "keywords": ["transfer", "credit"],
+      "phrases": ["credit transfer", "transfer credits", "transfer from another university", "kuhamisha alama", "exemption from unit"],
+      "examples": {
+        "en": ["Can I transfer credits from another university?", "I want an exemption for a unit I did at a college"],
+        "sw": ["Naweza kuhamisha alama kutoka chuo kingine?", "Nataka kuhamia Karatina kutoka chuo kingine"],
+        "sheng": ["Naeza transfer credits kutoka uni ingine?", "Nataka exemption ya unit nilifanya college"]
+      },
+      "requiredEntities": [], "entityBoosts": { "credit": 0.05 }
+    },
+    {
+      "id": "academic_progression", "label": "Academic progression",
+      "keywords": ["progress", "probation"],
+      "phrases": ["proceed to next year", "academic progression", "am i on probation", "kuendelea mwaka ujao", "will i be discontinued"],
+      "examples": {
+        "en": ["Can I proceed to the next year with my GPA?", "Will I be placed on probation?"],
+        "sw": ["Naweza kuendelea mwaka ujao?", "Nitapewa probation?"],
+        "sheng": ["Naeza proceed mwaka ujao na GPA yangu?", "Nitadiscontinuiwa?"]
+      },
+      "requiredEntities": [], "entityBoosts": { "gpa": 0.15 }
+    },
+    {
+      "id": "gpa_threshold", "label": "GPA and mark thresholds",
+      "keywords": ["gpa", "mark"],
+      "phrases": ["pass mark", "minimum gpa", "what gpa do i need", "gpa ya chini", "alama ya kufaulu", "cutoff mark"],
+      "examples": {
+        "en": ["What is the pass mark?", "What GPA do I need to proceed?"],
+        "sw": ["Alama ya kufaulu ni ngapi?", "GPA ya chini ni ngapi?"],
+        "sheng": ["Pass mark ni ngapi?", "Nahitaji GPA ngapi kuproceed?"]
+      },
+      "requiredEntities": [], "entityBoosts": { "gpa": 0.1, "mark": 0.1 }
+    },
+    {
+      "id": "timeline_semester", "label": "Semesters and timelines",
+      "keywords": ["deadline", "semester"],
+      "phrases": ["semester dates", "when does semester start", "registration deadline", "exam timetable", "ratiba ya muhula", "lini muhula unaanza", "when is the deadline"],
+      "examples": {
+        "en": ["When does the semester start?", "What is the registration deadline?"],
+        "sw": ["Muhula unaanza lini?", "Ratiba ya mitihani ni lini?"],
+        "sheng": ["Sem inaanza lini?", "Deadline ya kureg ni lini?"]
+      },
+      "requiredEntities": [], "entityBoosts": { "semester": 0.05 }
+    },
+    {
+      "id": "regulation_lookup", "label": "General regulations",
+      "keywords": ["regulation"],
+      "phrases": ["what does the handbook say", "university regulations", "academic rules", "kanuni za chuo", "sheria za chuo"],
+      "examples": {
+        "en": ["What do the academic regulations say about examinations?", "Explain the university rules on units"],
+        "sw": ["Kanuni za chuo kuhusu mitihani ni zipi?", "Sheria za masomo ni zipi?"],
+        "sheng": ["Rules za exams ni gani?", "Handbook inasema aje kuhusu units?"]
+      },
+      "requiredEntities": [], "entityBoosts": {}
+    },
+    {
+      "id": "greeting", "label": "Greeting",
+      "keywords": ["greeting"],
+      "phrases": ["hello", "hi there", "habari", "niaje", "mambo vipi"],
+      "examples": { "en": ["Hello", "Hi there"], "sw": ["Habari", "Hujambo"], "sheng": ["Niaje", "Mambo vipi"] },
+      "requiredEntities": [], "entityBoosts": {}
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UniGuide AI — Test Runner</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem; max-width: 960px; }
+    .pass { color: #2e7d32; } .fail { color: #c62828; font-weight: 600; }
+    li { margin: 2px 0; } .summary { padding: .5rem 1rem; border-radius: 6px; background: #eee; margin: 1rem 0; }
+    code { background: #f5f5f5; padding: 0 4px; }
+  </style>
+</head>
+<body>
+  <h1>UniGuide AI — automated tests</h1>
+  <p>Open with a static server (e.g. VS Code Live Server). Details are also in the browser console.</p>
+  <div id="output">Running…</div>
+  <script type="module">
+    import { runNLPTests } from './nlp-tests.js';
+    import { runRulesTests } from './rules-tests.js';
+    const output = document.getElementById('output');
+    output.textContent = '';
+    for (const run of [runNLPTests, runRulesTests]) {
+      try {
+        const report = await run();
+        const section = document.createElement('section');
+        section.innerHTML = `<h2>${report.suite}</h2><div class="summary">${report.passed}/${report.total} passed, ${report.failed} failed</div>`;
+        const list = document.createElement('ul');
+        report.results.forEach((r) => {
+          const li = document.createElement('li');
+          li.className = r.passed ? 'pass' : 'fail';
+          li.textContent = `${r.passed ? '✔' : '✘'} ${r.name}${r.passed ? '' : ' — ' + r.error}`;
+          list.appendChild(li);
+        });
+        section.appendChild(list);
+        output.appendChild(section);
+      } catch (error) {
+        const p = document.createElement('p');
+        p.className = 'fail';
+        p.textContent = `Suite could not run: ${error.message}`;
+        output.appendChild(p);
+        console.error(error);
+      }
+    }
+  </script>
+</body>
+</html>

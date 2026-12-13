@@ -1,0 +1,30 @@
+{
+  "meta": {
+    "name": "Sample course catalogue",
+    "status": "ILLUSTRATIVE_SAMPLE",
+    "officialCurriculum": false,
+    "notice": "Sample data for a university project. NOT the official Karatina University curriculum. Replace with verified course codes, prerequisites, credits and semesters."
+  },
+  "courses": [
+    { "code": "COM 111", "name": "Introduction to Computing", "credits": 3, "prerequisites": [], "yearOfStudy": 1, "semester": 1, "offeredSemesters": [1], "aliases": ["intro to computing"] },
+    { "code": "COM 112", "name": "Programming Fundamentals", "credits": 3, "prerequisites": [], "yearOfStudy": 1, "semester": 1, "offeredSemesters": [1], "aliases": ["programming basics"] },
+    { "code": "MAT 111", "name": "Mathematics for Computing", "credits": 3, "prerequisites": [], "yearOfStudy": 1, "semester": 1, "offeredSemesters": [1], "aliases": ["maths for computing"] },
+    { "code": "COM 121", "name": "Object-Oriented Programming", "credits": 3, "prerequisites": ["COM 112"], "yearOfStudy": 1, "semester": 2, "offeredSemesters": [2], "aliases": ["oop"] },
+    { "code": "COM 122", "name": "Computer Systems", "credits": 3, "prerequisites": ["COM 111"], "yearOfStudy": 1, "semester": 2, "offeredSemesters": [2], "aliases": [] },
+    { "code": "MAT 121", "name": "Discrete Mathematics", "credits": 3, "prerequisites": ["MAT 111"], "yearOfStudy": 1, "semester": 2, "offeredSemesters": [2], "aliases": ["discrete maths"] },
+    { "code": "COM 211", "name": "Data Structures and Algorithms", "credits": 3, "prerequisites": ["COM 121"], "yearOfStudy": 2, "semester": 1, "offeredSemesters": [1], "aliases": ["dsa", "data structures"] },
+    { "code": "COM 212", "name": "Database Systems", "credits": 3, "prerequisites": ["COM 121"], "yearOfStudy": 2, "semester": 1, "offeredSemesters": [1], "aliases": ["databases", "dbms"] },
+    { "code": "MAT 211", "name": "Probability and Statistics", "credits": 3, "prerequisites": ["MAT 121"], "yearOfStudy": 2, "semester": 1, "offeredSemesters": [1], "aliases": ["statistics", "stats"] },
+    { "code": "COM 221", "name": "Operating Systems", "credits": 3, "prerequisites": ["COM 122"], "yearOfStudy": 2, "semester": 2, "offeredSemesters": [2], "aliases": ["os"] },
+    { "code": "COM 222", "name": "Software Engineering", "credits": 3, "prerequisites": ["COM 121"], "yearOfStudy": 2, "semester": 2, "offeredSemesters": [2], "aliases": [] },
+    { "code": "COM 223", "name": "Computer Networks", "credits": 3, "prerequisites": ["COM 122"], "yearOfStudy": 2, "semester": 2, "offeredSemesters": [2], "aliases": ["networking"] },
+    { "code": "COM 311", "name": "Web Technologies", "credits": 3, "prerequisites": ["COM 212"], "yearOfStudy": 3, "semester": 1, "offeredSemesters": [1], "aliases": ["web development"] },
+    { "code": "COM 312", "name": "Design and Analysis of Algorithms", "credits": 3, "prerequisites": ["COM 211", "MAT 121"], "yearOfStudy": 3, "semester": 1, "offeredSemesters": [1], "aliases": ["algorithms"] },
+    { "code": "COM 316", "name": "Artificial Intelligence and Expert Systems", "credits": 3, "prerequisites": ["COM 211", "MAT 211"], "yearOfStudy": 3, "semester": 1, "offeredSemesters": [1], "aliases": ["ai", "expert systems", "artificial intelligence"] },
+    { "code": "COM 321", "name": "Information Security", "credits": 3, "prerequisites": ["COM 223"], "yearOfStudy": 3, "semester": 2, "offeredSemesters": [2], "aliases": ["cyber security", "security"] },
+    { "code": "COM 322", "name": "Human-Computer Interaction", "credits": 3, "prerequisites": ["COM 222"], "yearOfStudy": 3, "semester": 2, "offeredSemesters": [2], "aliases": ["hci"] },
+    { "code": "COM 411", "name": "Machine Learning", "credits": 3, "prerequisites": ["COM 316"], "yearOfStudy": 4, "semester": 1, "offeredSemesters": [1], "aliases": ["ml"] },
+    { "code": "COM 412", "name": "Distributed Systems", "credits": 3, "prerequisites": ["COM 221", "COM 223"], "yearOfStudy": 4, "semester": 1, "offeredSemesters": [1], "aliases": [] },
+    { "code": "COM 421", "name": "Final Year Project", "credits": 6, "prerequisites": ["COM 311", "COM 222"], "yearOfStudy": 4, "semester": 2, "offeredSemesters": [2], "aliases": ["final year project", "fyp", "project"] }
+  ]
+}
