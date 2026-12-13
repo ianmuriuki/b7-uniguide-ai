@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>UniGuide AI | Karatina University</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Poppins:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <link rel="stylesheet" href="style.css" />
+  <!-- A-Frame (3D) -->
+  <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+</head>
+<body>
+<div class="app">
+
+  <!-- ============ SIDEBAR ============ -->
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="brand-logo"><i class="fa-solid fa-graduation-cap"></i></div>
+      <div>
+        <div class="brand-name">UniGuide AI</div>
+        <div class="brand-sub">Academic Registry &amp; Curriculum Advisor</div>
+        <div class="brand-uni">Karatina University</div>
+      </div>
+    </div>
+    <nav class="nav" id="nav">
+      <button class="nav-item active" data-view="dashboard"><i class="fa-solid fa-gauge-high"></i><span>Dashboard</span></button>
+      <button class="nav-item" data-view="assistant"><i class="fa-solid fa-robot"></i><span>AI Academic Assistant</span></button>
+      <button class="nav-item" data-view="prerequisites"><i class="fa-solid fa-diagram-project"></i><span>Course Prerequisites</span></button>
+      <button class="nav-item" data-view="exams"><i class="fa-solid fa-file-pen"></i><span>Examination Regulations</span></button>
+      <button class="nav-item" data-view="progression"><i class="fa-solid fa-stairs"></i><span>Academic Progression</span></button>
+      <button class="nav-item" data-view="leave"><i class="fa-solid fa-calendar-minus"></i><span>Academic Leave</span></button>
+      <button class="nav-item" data-view="credit"><i class="fa-solid fa-right-left"></i><span>Credit Transfer</span></button>
+      <button class="nav-item" data-view="explorer"><i class="fa-solid fa-cube"></i><span>3D Academic Explorer</span></button>
+      <button class="nav-item" data-view="settings"><i class="fa-solid fa-gear"></i><span>Settings</span></button>
+    </nav>
+    <div class="sidebar-foot">
+      <span class="mode-pill" data-mode-pill><i class="fa-solid fa-flask"></i> MOCK MODE</span>
+      <p>Frontend prototype. Sample content is demonstration data, not official university policy.</p>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+
+  <!-- ============ MAIN ============ -->
+  <div class="main">
+    <header class="topbar">
+      <button class="icon-btn menu-btn" id="menu-btn" aria-label="Open menu"><i class="fa-solid fa-bars"></i></button>
+      <h1 id="page-title">Dashboard</h1>
+      <div class="topbar-right">
+        <span class="mode-pill" data-mode-pill><i class="fa-solid fa-flask"></i> MOCK MODE</span>
+        <button class="btn btn-primary btn-sm" data-go="assistant"><i class="fa-solid fa-comments"></i> Ask UniGuide</button>
+      </div>
+    </header>
+
+    <main class="content">
+
+      <!-- ===== DASHBOARD ===== -->
+      <section class="view active" id="view-dashboard">
+        <div class="hero card">
+          <div>
+            <p class="eyebrow">Karatina University</p>
+            <h2>Welcome to UniGuide AI</h2>
+            <p>An academic advising assistant that answers questions about course prerequisites, examinations, progression, academic leave and credit transfer &mdash; and shows <strong>why</strong> it reached each answer.</p>
+            <div class="hero-actions">
+              <button class="btn btn-primary btn-lg" data-go="assistant"><i class="fa-solid fa-robot"></i> Start with the AI Assistant</button>
+              <button class="btn btn-ghost btn-lg" data-go="explorer"><i class="fa-solid fa-cube"></i> Explore in 3D</button>
+            </div>
+          </div>
+          <div class="hero-art"><i class="fa-solid fa-building-columns"></i></div>
+        </div>
+
+        <div class="notice"><i class="fa-solid fa-circle-info"></i> All answers shown in this prototype come from clearly labelled <strong>demonstration data</strong>. They are not verified university regulations. Always confirm with the Academic Registry.</div>
+
+        <h3 class="section-title">Quick actions</h3>
+        <div class="grid g4">
+          <button class="card action" data-ask="What are the prerequisites for registering for COM 316?"><i class="fa-solid fa-list-check"></i><b>Check prerequisites</b><span>Ask about a course</span></button>
+          <button class="card action" data-ask="What is a supplementary examination?"><i class="fa-solid fa-file-circle-question"></i><b>Supplementary exams</b><span>Understand the process</span></button>
+          <button class="card action" data-ask="How do I apply for academic leave?"><i class="fa-solid fa-calendar-minus"></i><b>Academic leave</b><span>Application steps</span></button>
+          <button class="card action" data-ask="What are the requirements for credit transfer?"><i class="fa-solid fa-right-left"></i><b>Credit transfer</b><span>Eligibility overview</span></button>
+        </div>
+
+        <div class="grid g2">
+          <div class="card">
+            <h3><i class="fa-solid fa-lightbulb"></i> Academic assistance overview</h3>
+            <ul class="steps">
+              <li><b>1. Ask</b> in plain language.</li>
+              <li><b>2. Understand</b> &mdash; the NLP engine identifies intent and entities.</li>
+              <li><b>3. Reason</b> &mdash; the expert system fires rules and returns a decision.</li>
+              <li><b>4. Explain</b> &mdash; the WHY/HOW panel shows rules, confidence and references.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3><i class="fa-solid fa-clock-rotate-left"></i> Recent queries</h3>
+            <ul class="recent" id="recent-list"></ul>
+            <button class="btn btn-ghost btn-sm" id="clear-recent">Clear recent</button>
+          </div>
+        </div>
+
+        <h3 class="section-title">Academic services</h3>
+        <div class="grid g4">
+          <button class="card link" data-go="prerequisites"><i class="fa-solid fa-diagram-project"></i> Course Prerequisites</button>
+          <button class="card link" data-go="exams"><i class="fa-solid fa-file-pen"></i> Examination Regulations</button>
+          <button class="card link" data-go="progression"><i class="fa-solid fa-stairs"></i> Academic Progression</button>
+          <button class="card link" data-go="explorer"><i class="fa-solid fa-cube"></i> 3D Academic Explorer</button>
+        </div>
+      </section>
+
+      <!-- ===== AI ASSISTANT ===== -->
+      <section class="view" id="view-assistant">
+        <div class="assistant-layout">
+          <div class="card chat">
+            <div class="chat-head">
+              <div><b>AI Academic Assistant</b><span class="mode-pill sm" data-mode-pill><i class="fa-solid fa-flask"></i> MOCK MODE</span></div>
+              <button class="btn btn-ghost btn-sm" id="clear-btn"><i class="fa-solid fa-trash-can"></i> Clear conversation</button>
+            </div>
+            <div class="chat-log" id="chat-log" aria-live="polite"></div>
+            <div class="suggest" id="suggestions"></div>
+            <div class="chat-input">
+              <textarea id="chat-input" rows="1" placeholder="Ask about prerequisites, exams, leave, credit transfer..." aria-label="Your question"></textarea>
+              <button class="btn btn-primary" id="send-btn" aria-label="Send"><i class="fa-solid fa-paper-plane"></i></button>
+            </div>
+          </div>
+
+          <!-- WHY / HOW explanation panel -->
+          <aside class="card explain" id="explain-panel">
+            <h3><i class="fa-solid fa-brain"></i> Why / How</h3>
+            <div class="explain-empty" id="ex-empty">Ask a question to see the decision, the reasoning, activated rules, confidence and the handbook reference here.</div>
+            <div class="explain-body" id="ex-body" hidden>
+              <div class="ex-block"><label>Decision / Recommendation</label><div class="ex-decision" id="ex-decision"></div></div>
+              <div class="ex-block"><label>Intent &amp; entities</label><div id="ex-entities" class="chips"></div></div>
+              <div class="ex-block"><label>Why this decision</label><p id="ex-why"></p></div>
+              <div class="ex-block"><label>Rules activated</label><ul id="ex-rules" class="rules"></ul></div>
+              <div class="ex-block"><label>Certainty factor</label>
+                <div class="cf"><div class="cf-bar"><div id="ex-cf-fill"></div></div><span id="ex-cf-text">n/a</span></div></div>
+              <div class="ex-block"><label>Handbook clause</label><p id="ex-ref"></p></div>
+              <div class="ex-block"><label>Source</label><p id="ex-source"></p></div>
+              <button class="btn btn-ghost btn-sm" id="ex-json-btn"><i class="fa-solid fa-code"></i> View raw response</button>
+              <pre id="ex-json" hidden></pre>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ===== PREREQUISITES ===== -->
+      <section class="view" id="view-prerequisites">
+        <div class="card">
+          <h3>Search a course code</h3>
+          <div class="searchbar">
+            <input id="course-search" list="course-list" placeholder="e.g. COM 316" autocomplete="off" />
+            <datalist id="course-list"></datalist>
+            <button class="btn btn-primary" id="course-search-btn"><i class="fa-solid fa-magnifying-glass"></i> Search</button>
+          </div>
+          <div class="chips" id="course-chips"></div>
+          <p class="demo-tag"><i class="fa-solid fa-flask"></i> Demonstration course data &mdash; not the official Karatina University curriculum.</p>
+        </div>
+        <div class="grid g2 tall">
+          <div class="card" id="course-info"></div>
+          <div class="card">
+            <h3>Prerequisite tree</h3>
+            <p class="muted small">Arrows point from a prerequisite to the course it unlocks. Click a node to select it.</p>
+            <div class="tree-wrap" id="prereq-tree"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== EXAMS ===== -->
+      <section class="view" id="view-exams">
+        <div class="card">
+          <h3>Examination Regulations</h3>
+          <div class="tabs" id="exam-tabs"></div>
+          <div id="exam-content"></div>
+        </div>
+      </section>
+
+      <!-- ===== PROGRESSION ===== -->
+      <section class="view" id="view-progression">
+        <div class="grid g2">
+          <div class="card">
+            <h3>Academic progression</h3>
+            <p>Progression decisions normally depend on units passed, units registered and any outstanding examinations. The rules used by UniGuide AI come from the expert system's knowledge base.</p>
+            <div class="info-list">
+              <div><i class="fa-solid fa-circle-check"></i><b>Course completion</b><span>Track which units you have completed.</span></div>
+              <div><i class="fa-solid fa-pen-to-square"></i><b>Unit registration</b><span>Prerequisites must be satisfied.</span></div>
+              <div><i class="fa-solid fa-stairs"></i><b>Progression requirements</b><span>Confirmed in the official handbook.</span></div>
+            </div>
+            <button class="btn btn-primary" data-ask="What do I need to progress to the next year of study?"><i class="fa-solid fa-robot"></i> Ask about progression</button>
+          </div>
+          <div class="card">
+            <h3>Course completion tracker <span class="demo-tag inline">demo</span></h3>
+            <div class="progress"><div id="prog-bar"></div></div>
+            <p id="prog-text" class="muted small"></p>
+            <ul class="checklist" id="prog-units"></ul>
+            <button class="btn btn-ghost btn-sm" id="prog-check-btn"><i class="fa-solid fa-list-check"></i> Which units can I register for?</button>
+            <div id="prog-result" class="result-box" hidden></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== LEAVE ===== -->
+      <section class="view" id="view-leave">
+        <div class="grid g2">
+          <div class="card">
+            <h3>Academic leave inquiries</h3>
+            <p>Use this section to understand how to ask about deferment or academic leave. The assistant explains the process and which documents are normally involved.</p>
+            <div class="notice"><i class="fa-solid fa-circle-info"></i> Sample requirements below are demonstration data. Confirm with the Academic Registry.</div>
+            <div class="btn-row">
+              <button class="btn btn-primary" data-ask="How do I apply for academic leave?"><i class="fa-solid fa-robot"></i> How do I apply?</button>
+              <button class="btn btn-ghost" data-ask="Can academic leave affect my progression?">Effect on progression</button>
+            </div>
+          </div>
+          <div class="card">
+            <h3>Application readiness checklist <span class="demo-tag inline">demo</span></h3>
+            <ul class="checklist" id="leave-list"></ul>
+            <div class="progress"><div id="leave-bar"></div></div>
+            <p class="muted small" id="leave-text"></p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== CREDIT ===== -->
+      <section class="view" id="view-credit">
+        <div class="grid g2">
+          <div class="card">
+            <h3>Credit transfer inquiries</h3>
+            <p>Credit transfer lets students ask whether units passed elsewhere may be recognised. Equivalence is decided by the institution, so UniGuide AI only guides you on what is normally required.</p>
+            <div class="notice"><i class="fa-solid fa-circle-info"></i> Demonstration content only.</div>
+            <div class="btn-row">
+              <button class="btn btn-primary" data-ask="What are the requirements for credit transfer?"><i class="fa-solid fa-robot"></i> Requirements</button>
+              <button class="btn btn-ghost" data-ask="Which documents do I need for credit transfer?">Documents</button>
+            </div>
+          </div>
+          <div class="card">
+            <h3>Eligibility self-check <span class="demo-tag inline">demo</span></h3>
+            <ul class="checklist" id="credit-list"></ul>
+            <div class="progress"><div id="credit-bar"></div></div>
+            <p class="muted small" id="credit-text"></p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== 3D EXPLORER ===== -->
+      <section class="view" id="view-explorer">
+        <div class="explorer-layout">
+          <div class="scene-wrap">
+            <a-scene id="ar-scene" embedded vr-mode-ui="enabled: false" cursor="rayOrigin: mouse" raycaster="objects: .clickable" background="color: #0b1437" renderer="antialias: true">
+              <a-entity id="ar-world"></a-entity>
+              <a-entity id="ar-rig" position="0 0 3">
+                <a-entity id="ar-camera" camera="fov: 70" position="0 1.6 0" look-controls wasd-controls="acceleration: 25"></a-entity>
+              </a-entity>
+            </a-scene>
+            <div class="scene-toolbar">
+              <button class="btn btn-ghost btn-sm" id="back-dashboard-btn"><i class="fa-solid fa-arrow-left"></i> Dashboard</button>
+              <button class="icon-btn" data-3d="forward" title="Move forward"><i class="fa-solid fa-arrow-up"></i></button>
+              <button class="icon-btn" data-3d="back" title="Move back"><i class="fa-solid fa-arrow-down"></i></button>
+              <button class="icon-btn" data-3d="left" title="Move left"><i class="fa-solid fa-arrow-left"></i></button>
+              <button class="icon-btn" data-3d="right" title="Move right"><i class="fa-solid fa-arrow-right"></i></button>
+              <button class="icon-btn" data-3d="reset" title="Reset view"><i class="fa-solid fa-rotate-left"></i></button>
+              <button class="btn btn-primary btn-sm" id="tour-btn"><i class="fa-solid fa-play"></i> Guided tour</button>
+            </div>
+            <div class="scene-hint">Drag to look around &middot; WASD to walk &middot; click a course node</div>
+          </div>
+          <aside class="card" id="explorer-info"></aside>
+        </div>
+      </section>
+
+      <!-- ===== SETTINGS ===== -->
+      <section class="view" id="view-settings">
+        <div class="card narrow">
+          <h3>Backend integration</h3>
+          <label class="field">Mode
+            <select id="set-mode">
+              <option value="mock">Mock (demonstration responses)</option>
+              <option value="live">Live (NLP + Expert System)</option>
+            </select>
+          </label>
+          <label class="field">Live endpoint (used only if <code>window.UniGuideBackend</code> is not defined)
+            <input id="set-endpoint" placeholder="http://localhost:5000/api/query" />
+          </label>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="set-save">Save settings</button>
+            <button class="btn btn-ghost" id="set-test">Test connection</button>
+            <button class="btn btn-ghost" id="set-reset-history">Clear saved history</button>
+          </div>
+          <p class="muted small" id="set-status"></p>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="js/AFrameController.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
