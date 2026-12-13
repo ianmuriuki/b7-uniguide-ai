@@ -318,12 +318,13 @@ export class AcademicAdvisor {
     const clauses = (this.regulations.clauses || []).filter(
       (clause) => clause.category === category && clause.id.startsWith('GUIDE-'),
     );
-    const ranked = this.nlp.rankDocuments(
+    let ranked = this.nlp.rankDocuments(
       question,
       clauses.map((clause) => ({ id: clause.id, text: `${clause.title}. ${clause.text}` })),
       4,
     ).filter((item) => item.score >= 0.05);
 
+    if (!ranked.length && clauses.length) ranked = clauses.slice(0, 4).map((clause) => ({ id: clause.id, score: 0 }));
     if (!ranked.length) {
       result.answer = `I could not find topic guidance for "${category}" in the loaded knowledge base. Please confirm the current procedure with the Academic Registry.`;
       result.explanation = `${result.answer} ${this.disclaimer}`;
@@ -333,7 +334,7 @@ export class AcademicAdvisor {
 
     const selected = ranked.map((item) => clauses.find((clause) => clause.id === item.id));
     result.decisionStatus = 'information';
-    result.answer = `Relevant guidance — policy details require confirmation: ${selected.map((clause) => `${clause.id} ${clause.title}: ${clause.text}`).join(' | ')}`;
+    result.answer = `Relevant guidance — policy details require confirmation (TO BE CONFIRMED): ${selected.map((clause) => `${clause.id} ${clause.title}: ${clause.text}`).join(' | ')}`;
     result.policyReferences = this.explain.getPolicyReferences([], selected.map((clause) => clause.id));
     result.explanation = `${result.answer} ${this.disclaimer}`;
     result.whyExplanation = 'WHY: this is procedural guidance, not an eligibility decision. Retrieved material is marked as unverified unless its text states a narrowly verified fact.';

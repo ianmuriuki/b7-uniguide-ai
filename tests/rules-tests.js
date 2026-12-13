@@ -3,6 +3,7 @@ import { InferenceEngine, combineCF } from '../js/InferenceEngine.js';
 import { Explainability } from '../js/Explainability.js';
 import { AcademicAdvisor } from '../js/AcademicAdvisor.js';
 import { BilingualAdvisor } from '../js/BilingualAdvisor.js';
+import { AFrameController } from '../js/AFrameController.js';
 
 export async function runRulesTests() {
   const data = await loadKnowledge();
@@ -118,6 +119,26 @@ export async function runRulesTests() {
     const r = engine.infer('supplementary_eligible', {});
     assert.ok(explain.uncertaintyMessage(r, kb.goals.supplementary_exam).includes('Unit mark'));
   });
+  suite.test('3D HUD includes live NLP, inference and final-decision fields', () => {
+    const controller = new AFrameController({ scene: null });
+    const r = advisor.answerStudentQuestion('I got 38% in COM 316 on my second attempt', {});
+    const hud = controller.formatHudText(r);
+    assert.includes(hud, 'QUERY:');
+    assert.includes(hud, 'TOKENS:');
+    assert.includes(hud, 'NER:');
+    assert.includes(hud, 'INTENT:');
+    assert.includes(hud, 'DECISION:');
+  });
+  suite.test('3D campus collision prevents crossing solid room geometry', () => {
+    const controller = new AFrameController({ scene: null });
+    controller.colliders = [{
+      enabled: true,
+      bounds: { min: { x: -1, y: 0, z: -1 }, max: { x: 1, y: 2, z: 1 } },
+    }];
+    assert.equal(controller.canOccupy(0, 0), false);
+    assert.equal(controller.canOccupy(2, 0), true);
+    assert.equal(controller.canOccupy(35, 0), false);
+  });
 
   // ---------- end-to-end through the AcademicAdvisor API
   suite.test('E2E result has every field the frontend expects', () => {
@@ -212,6 +233,35 @@ export async function runRulesTests() {
   suite.test('E2E progression: low GPA → probation', () => {
     const r = advisor.answerStudentQuestion('Can I proceed to next year? My GPA is 1.5', { outstandingFailedUnits: 1, consecutiveProbationSemesters: 0 });
     assert.equal(r.outcome.value, 'academic_probation'); assert.equal(r.decisionStatus, 'ineligible');
+  });
+  suite.test('E2E academic-leave guidance gives explicit information and is not fabricated', () => {
+    const r = advisor.answerStudentQuestion('How do I apply for academic leave?', {});
+    assert.equal(r.intent, 'academic_leave_guidance');
+    assert.equal(r.decisionStatus, 'information');
+    assert.ok(r.policyReferences.some((ref) => ref.verified === false));
+  });
+  suite.test('E2E unsupported regulation question remains uncertain', () => {
+    const r = advisor.answerStudentQuestion('How much does a doctorate dissertation cost in the Academic Registry?', {});
+    assert.equal(r.intent, 'unknown');
+    assert.equal(r.decisionStatus, 'uncertain');
+  });
+  suite.test('3D campus tour starts its room route and can be stopped', () => {
+    const controller = new AFrameController({ scene: null });
+    controller.initialized = true;
+    controller.rig = {
+      position: { x: 0, y: 0, z: 15, set(x, y, z) { this.x = x; this.y = y; this.z = z; } },
+      rotation: { y: 0 },
+    };
+    controller.camera = { rotation: { x: 0 } };
+    assert.equal(controller.tour(true), true);
+    assert.equal(controller.tourActive, true);
+    assert.equal(controller.tour(false), true);
+    assert.equal(controller.tourActive, false);
+  });
+  suite.test('3D guided tour does not start before initialization', () => {
+    const controller = new AFrameController({ scene: null });
+    controller.courses = [{ code: 'COM 316' }];
+    assert.equal(controller.tour(true), false);
   });
   suite.test('Advisor survives missing knowledge files', async () => {
     const a = await AcademicAdvisor.create({ basePath: './does-not-exist/', fetchImpl: async () => ({ ok: false, status: 404 }) });

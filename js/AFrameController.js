@@ -1,42 +1,28 @@
-/**
- * AFrameController.js — optional A-Frame helper. It does not import the advisor or inference engine;
- * it only consumes the `visualizationData` / result objects returned by AcademicAdvisor.
- *
- * Teammate's scene convention (configurable):
- *   course node entity : <a-entity data-course="COM 316" course-node="code: COM 316"> ... </a-entity>
- *   edge entity (opt.) : <a-entity data-edge="COM 211>COM 316"></a-entity>
- *   HUD text entity    : <a-entity id="xai-hud" text="..."></a-entity>
- */
+import { CAMPUS_TOUR_STOPS, TOUR_DEFAULT_SPEED, TOUR_DEFAULT_SPEECH_RATE, TOUR_STOP_DWELL_MS } from './campus-tour.js';
 
+/**
+ * Walkable registry environment built with A-Frame's bundled Three.js instance.
+ * A-Frame owns the only renderer; this controller adds Three.js objects to its scene.
+ */
 export const STATUS_COLORS = {
-  target: '#477c9d', completed: '#56836b', missing: '#a65b55', unknown: '#b58a43', neutral: '#829097',
-  eligible: '#56836b', ineligible: '#a65b55', uncertain: '#b58a43', information: '#477c9d', edge: '#aab4b4', edgeActive: '#9b8355',
+  eligible: '#56836b', ineligible: '#a65b55', uncertain: '#b58a43',
+  information: '#477c9d', edge: '#aab4b4', edgeActive: '#9b8355',
 };
 
 const hasAFrame = () => typeof AFRAME !== 'undefined';
 
-/** Registers course-node and eligibility-badge components (safe to call more than once). */
 export function registerUniGuideComponents() {
   if (!hasAFrame()) return false;
-  if (!AFRAME.components['course-node']) {
-    AFRAME.registerComponent('course-node', {
-      schema: { code: { type: 'string', default: '' }, status: { type: 'string', default: 'neutral' }, label: { type: 'string', default: '' } },
-      update(oldData) {
-        const color = STATUS_COLORS[this.data.status] || STATUS_COLORS.neutral;
-        this.el.setAttribute('material', { color, roughness: 0.58, metalness: 0.08 });
-        const scale = this.data.status === 'target' ? 1.08 : 1;
-        this.el.setAttribute('scale', `${scale} ${scale} ${scale}`);
-        if (oldData.status !== undefined && oldData.status !== this.data.status) this.el.emit('course-status-changed', { code: this.data.code, status: this.data.status });
-      },
+  if (!AFRAME.components['reasoning-hud']) {
+    AFRAME.registerComponent('reasoning-hud', {
+      schema: { active: { type: 'boolean', default: true } },
+      update() { this.el.setAttribute('visible', this.data.active); },
     });
   }
-  if (!AFRAME.components['eligibility-badge']) {
-    AFRAME.registerComponent('eligibility-badge', {
-      schema: { status: { type: 'string', default: 'information' }, text: { type: 'string', default: '' } },
-      update() {
-        const color = STATUS_COLORS[this.data.status] || STATUS_COLORS.uncertain;
-        this.el.setAttribute('material', 'color', color);
-        this.el.setAttribute('text', { value: this.data.text || this.data.status.toUpperCase(), align: 'center', color: '#ffffff', width: 3 });
+  if (!AFRAME.components['campus-walk']) {
+    AFRAME.registerComponent('campus-walk', {
+      tick(_time, delta) {
+        this.el.sceneEl.__uniGuideController?.walkTick(delta);
       },
     });
   }
@@ -44,412 +30,1064 @@ export function registerUniGuideComponents() {
 }
 
 export class AFrameController {
-  /**
-   * @param {object} [options]
-   * @param {Element} [options.scene]             defaults to document.querySelector('a-scene')
-   * @param {(code:string)=>string} [options.courseSelector]
-   * @param {(from:string,to:string)=>string} [options.edgeSelector]
-   */
   constructor(options = {}) {
     this.scene = options.scene || (typeof document !== 'undefined' ? document.querySelector('a-scene') : null);
-    this.courseSelector = options.courseSelector || ((code) => `[data-course="${code}"]`);
-    this.edgeSelector = options.edgeSelector || ((from, to) => `[data-edge="${from}>${to}"]`);
     this.world = null;
-    this.courses = [];
     this.onSelect = () => {};
-    this.edgeEntities = new Map();
-    this.lineEntities = [];
-    this.timers = [];
-    this.tourTimer = null;
-    this.selectedCourse = null;
-    this.initialRigPosition = null;
+    this.courses = [];
+    this.initialized = false;
+    this.initOptions = null;
+    this.colliders = [];
+    this.doors = [];
+    this.interactables = [];
+    this.keys = new Set();
+    this.walkSpeed = 4;
+    this.lookSensitivity = 0.0022;
+    this.isWalking = false;
+    this.pointerLocked = false;
+    this.tourFrame = null;
+    this.tourActive = false;
+    this.tourPaused = false;
+    this.tourStopIndex = -1;
+    this.tourDestinationIndex = -1;
+    this.tourPath = [];
+    this.tourWaypoint = 0;
+    this.tourSpeechRate = TOUR_DEFAULT_SPEECH_RATE;
+    this.tourSpeechPending = false;
+    this.tourSpeechFinished = false;
+    this.tourUtterance = null;
+    this.tourWaitTimer = null;
+    this.tourWaitStartedAt = 0;
+    this.tourWaitRemaining = 0;
+    this.tourSpeed = TOUR_DEFAULT_SPEED;
+    this.tourStopCount = CAMPUS_TOUR_STOPS.length;
+    this.tourPreviousFrameTime = 0;
+    this.hud = '#xai-hud';
+    this.mouseLook = { yaw: 0, pitch: 0 };
     registerUniGuideComponents();
   }
 
-  /** Populate only the designated empty world container; leave the scene and camera intact. */
   async init({ courses = [], onSelect = () => {} } = {}) {
+    this.initOptions = { courses, onSelect };
     if (!this.scene || !hasAFrame()) return false;
+    if (!await this._waitForSceneReady() || !this.scene.renderer?.getContext?.()) return false;
     this.world = this.scene.querySelector('#ar-world') || this.scene;
-    if (!this.world) return false;
-    this.courses = Array.isArray(courses) ? courses.filter((course) => course?.code) : [];
+    if (!this.world?.object3D) return false;
+    this.courses = Array.isArray(courses) ? courses : [];
     this.onSelect = typeof onSelect === 'function' ? onSelect : () => {};
-
-    this.world.querySelectorAll('[data-uniguide-generated]').forEach((entity) => entity.remove());
-    this.world.querySelectorAll('[data-uniguide-campus]').forEach((entity) => entity.remove());
-    this.edgeEntities.clear();
-    this.lineEntities = [];
+    this.world.object3D.clear();
+    this.colliders = [];
+    this.doors = [];
+    this.interactables = [];
     if (!this._configureRenderer()) return false;
-    this._buildCampusEnvironment();
 
-    const years = [...new Set(this.courses.map((course) => Number(course.year) || 0))].sort((a, b) => a - b);
-    const positions = new Map();
-    years.forEach((year, column) => {
-      const group = this.courses.filter((course) => (Number(course.year) || 0) === year);
-      group.forEach((course, row) => {
-        positions.set(course.code, {
-          x: 3.8 + (column - (years.length - 1) / 2) * 1.2,
-          y: 0.35 - (row - (group.length - 1) / 2) * 0.62,
-          z: -5.2,
-        });
-      });
-    });
-
-    this.courses.forEach((course) => {
-      const position = positions.get(course.code);
-      const node = document.createElement('a-sphere');
-      node.setAttribute('data-uniguide-generated', '');
-      node.setAttribute('data-course', course.code);
-      node.setAttribute('course-node', { code: course.code, status: 'neutral', label: course.title || course.code });
-      node.setAttribute('class', 'clickable');
-      node.setAttribute('position', `${position.x} ${position.y} ${position.z}`);
-      node.setAttribute('radius', '0.17');
-      node.addEventListener('click', (event) => {
-        event.stopPropagation();
-        this.select(course.code);
-        this.onSelect(course.code);
-      });
-      node.addEventListener('mouseenter', () => node.setAttribute('scale', '1.06 1.06 1.06'));
-      node.addEventListener('mouseleave', () => {
-        const status = node.getAttribute('course-node')?.status;
-        const scale = status === 'target' ? 1.08 : 1;
-        node.setAttribute('scale', `${scale} ${scale} ${scale}`);
-      });
-
-      const label = document.createElement('a-entity');
-      label.setAttribute('data-uniguide-generated', '');
-      label.setAttribute('position', '0 -0.3 0.02');
-      label.setAttribute('text', {
-        value: course.code,
-        align: 'center',
-        color: '#34444b',
-        width: 0.9,
-        wrapCount: 12,
-      });
-      label.setAttribute('scale', '1.35 1.35 1.35');
-      node.appendChild(label);
-      this.world.appendChild(node);
-    });
-
-    this.courses.forEach((course) => {
-      (course.prereqs || []).forEach((prerequisite) => {
-        const start = positions.get(prerequisite);
-        const end = positions.get(course.code);
-        if (!start || !end) return;
-        const edge = document.createElement('a-entity');
-        edge.setAttribute('data-uniguide-generated', '');
-        edge.setAttribute('data-edge', `${prerequisite}>${course.code}`);
-        edge.setAttribute('line', {
-          start: `${start.x} ${start.y} ${start.z}`,
-          end: `${end.x} ${end.y} ${end.z}`,
-          color: STATUS_COLORS.edge,
-        });
-        this.world.insertBefore(edge, this.world.firstChild);
-        this.edgeEntities.set(`${prerequisite}>${course.code}`, edge);
-      });
-    });
-
+    this._buildRegistry();
+    this.scene.__uniGuideController = this;
     const rig = this.scene.querySelector('#ar-rig');
-    const rigPosition = rig?.getAttribute('position');
-    if (rigPosition) this.initialRigPosition = { x: rigPosition.x, y: rigPosition.y, z: rigPosition.z };
-    this.resizeHandler = () => {
-      if (typeof this.scene?.resize === 'function') this.scene.resize();
-    };
-    window.addEventListener('resize', this.resizeHandler);
+    rig?.setAttribute('campus-walk', '');
+    const p = rig?.getAttribute('position');
+    if (p) this.initialRigPosition = { x: p.x, y: p.y, z: p.z };
+    if (rig?.object3D) this.initialRigRotation = rig.object3D.rotation.y;
+    this._bindControls();
+    this.initialized = true;
     return true;
+  }
+
+  async _waitForSceneReady(timeoutMs = 5000) {
+    const start = performance.now();
+    while (performance.now() - start < timeoutMs) {
+      if (!this.scene) return false;
+      const { width, height } = this.scene.getBoundingClientRect();
+      if (width > 0 && height > 0 && (this.scene.hasLoaded || this.scene.loaded)) return true;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return false;
   }
 
   _configureRenderer() {
     const renderer = this.scene.renderer;
     const THREE = AFRAME.THREE;
-    if (!renderer?.getContext?.()) return false;
-    if (renderer) {
+    try {
+      if (!renderer?.getContext?.()) return false;
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1;
-      renderer.outputColorSpace = THREE.SRGBColorSpace;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+      renderer.toneMappingExposure = 1.15;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      this.scene.setAttribute('background', 'color: #c9d7dc');
+      this.scene.setAttribute('fog', 'type: linear; color: #c9d7dc; near: 35; far: 95');
+      return true;
+    } catch (error) {
+      console.error('Could not configure the A-Frame Three.js renderer:', error);
+      return false;
+    }
+  }
+
+  _buildRegistry() {
+    const T = AFRAME.THREE;
+    const group = this.world.object3D;
+    const material = (color, roughness = 0.76, extra = {}) => new T.MeshStandardMaterial({ color, roughness, ...extra });
+    const patternedMaterial = (color, pattern) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 512, 512);
+      if (pattern === 'tile') {
+        ctx.strokeStyle = 'rgba(55,49,42,.22)';
+        ctx.lineWidth = 3;
+        for (let p = 0; p <= 512; p += 128) {
+          ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, 512); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(512, p); ctx.stroke();
+        }
+      } else {
+        for (let i = 0; i < 1800; i++) {
+          const x = (i * 73) % 512;
+          const y = (i * 151) % 512;
+          const shade = i % 2 ? 'rgba(255,255,255,.07)' : 'rgba(20,25,26,.045)';
+          ctx.fillStyle = shade;
+          ctx.fillRect(x, y, pattern === 'carpet' ? 2 : 1, pattern === 'carpet' ? 4 : 1);
+        }
+      }
+      const texture = new T.CanvasTexture(canvas);
+      texture.colorSpace = T.SRGBColorSpace;
+      texture.wrapS = texture.wrapT = T.RepeatWrapping;
+      texture.repeat.set(3, 3);
+      return new T.MeshStandardMaterial({ map: texture, roughness: pattern === 'tile' ? 0.42 : 0.88 });
+    };
+    const plaster = patternedMaterial('#e5dfd4', 'plaster');
+    const concrete = patternedMaterial('#c8c0b3', 'concrete');
+    const darkStone = material('#4c5557');
+    const wood = material('#76523a', 0.56);
+    const oak = material('#ba946d', 0.58);
+    const navy = material('#142b4f', 0.48);
+    const glass = material('#82a5ae', 0.22, { metalness: 0.22, transparent: true, opacity: 0.62 });
+    const tile = patternedMaterial('#b8b2a7', 'tile');
+    const carpet = patternedMaterial('#46545c', 'carpet');
+    const chairFabric = material('#315866', 0.92);
+    const green = material('#466b4d', 0.96);
+    const white = material('#eee9df', 0.55);
+    const collidable = (mesh, enabled = true, dynamic = false) => {
+      if (enabled) this.colliders.push({ mesh, enabled: true, dynamic, bounds: null });
+      return mesh;
+    };
+    const addBox = (parent, name, x, y, z, w, h, d, mat, { solid = true, cast = true, receive = true } = {}) => {
+      const mesh = new T.Mesh(new T.BoxGeometry(w, h, d), mat);
+      mesh.name = name;
+      mesh.position.set(x, y, z);
+      mesh.castShadow = cast;
+      mesh.receiveShadow = receive;
+      parent.add(mesh);
+      if (solid) collidable(mesh);
+      return mesh;
+    };
+    const addLabel = (parent, text, x, y, z, width = 4, height = 0.45, fill = '#142b4f', fontSize = 46, rotationY = 0) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1024;
+      canvas.height = 192;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = fill;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#fff';
+      ctx.font = `600 ${fontSize}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, canvas.width / 2, canvas.height / 2, canvas.width - 30);
+      const texture = new T.CanvasTexture(canvas);
+      texture.colorSpace = T.SRGBColorSpace;
+      const mesh = new T.Mesh(new T.PlaneGeometry(width, height), new T.MeshBasicMaterial({ map: texture, side: T.DoubleSide }));
+      mesh.position.set(x, y, z);
+      mesh.rotation.y = rotationY;
+      parent.add(mesh);
+      return mesh;
+    };
+    const addLight = (color, intensity, x, y, z, distance = 18) => {
+      const light = new T.PointLight(color, intensity, distance);
+      light.position.set(x, y, z);
+      light.castShadow = false;
+      group.add(light);
+      const fixture = new T.Mesh(new T.BoxGeometry(1.2, 0.035, 0.42), material('#fff8dc', 0.28, { emissive: '#fff2c4', emissiveIntensity: 0.38 }));
+      fixture.position.set(x, 3.91, z);
+      group.add(fixture);
+    };
+    const addFloor = (x, z, w, d, mat, y = -0.08) => addBox(group, 'floor', x, y, z, w, 0.16, d, mat, { solid: false });
+    const addWall = (x, z, w, d, h = 4.2, y = h / 2 - 0.08, mat = plaster) => addBox(group, 'wall', x, y, z, w, h, d, mat);
+    const addCorridorWall = (x, startZ, endZ, doors, mat = plaster) => {
+      let cursor = startZ;
+      const openings = doors
+        .map(({ z, width }) => ({ high: z + width / 2, low: z - width / 2 }))
+        .sort((a, b) => b.high - a.high);
+      for (const opening of openings) {
+        if (cursor - opening.high > 0.08) {
+          addBox(group, 'corridor-wall', x, 2, (cursor + opening.high) / 2, 0.22, 4, cursor - opening.high, mat);
+        }
+        cursor = opening.low;
+      }
+      if (cursor - endZ > 0.08) addBox(group, 'corridor-wall', x, 2, (cursor + endZ) / 2, 0.22, 4, cursor - endZ, mat);
+    };
+    const addRoomSign = (side, name, z, width = 2.7) => {
+      const rotationY = side < 0 ? Math.PI / 2 : -Math.PI / 2;
+      const x = side < 0 ? -3.8 : 3.8;
+      const board = new T.Mesh(new T.BoxGeometry(width + 0.16, 0.62, 0.16), material('#bd9c61', 0.5));
+      board.position.set(x, 2.82, z);
+      board.rotation.y = rotationY;
+      board.castShadow = true;
+      group.add(board);
+      addLabel(group, name, side < 0 ? -3.68 : 3.68, 2.82, z, width, 0.44, '#142b4f', 36, rotationY);
+    };
+    const addDoor = ({ name, x, z, width = 1.25, height = 2.45, rotation = 0, hingeSide = 1 }) => {
+      const axisX = Math.cos(rotation);
+      const axisZ = -Math.sin(rotation);
+      const hinge = new T.Group();
+      hinge.name = `door-hinge-${name}`;
+      hinge.position.set(x - axisX * hingeSide * width / 2, -0.08, z - axisZ * hingeSide * width / 2);
+      hinge.rotation.y = rotation;
+      group.add(hinge);
+      const door = new T.Mesh(new T.BoxGeometry(width, height, 0.12), wood);
+      door.name = `door-${name}`;
+      door.position.set(hingeSide * width / 2, height / 2, 0);
+      door.castShadow = true;
+      door.userData.door = { name, open: false, hinge, baseRotation: rotation, collider: null, target: rotation };
+      hinge.add(door);
+      collidable(door, true, true);
+      const frame = material('#e6ded1', 0.58);
+      for (const side of [-1, 1]) {
+        addBox(group, 'door-frame', x + axisX * side * (width / 2 + 0.06), height / 2 - 0.08,
+          z + axisZ * side * (width / 2 + 0.06), Math.abs(axisX) > 0.5 ? 0.12 : 0.22,
+          height + 0.24, Math.abs(axisZ) > 0.5 ? 0.12 : 0.22, frame, { solid: false });
+      }
+      this.doors.push(door);
+      this.interactables.push(door);
+      return door;
+    };
+    const tree = (x, z) => {
+      addBox(group, 'planter', x, 0.1, z, 1.8, 0.35, 1.8, concrete);
+      const trunk = new T.Mesh(new T.CylinderGeometry(0.13, 0.22, 2.7, 10), wood);
+      trunk.position.set(x, 1.5, z);
+      trunk.castShadow = true;
+      group.add(trunk);
+      const crown = new T.Group();
+      crown.position.set(x, 3.2, z);
+      for (let i = 0; i < 7; i++) {
+        const leaf = new T.Mesh(new T.IcosahedronGeometry(0.72 + (i % 3) * 0.12, 1), green);
+        const a = i * 2.4;
+        leaf.position.set(Math.cos(a) * 0.58, (i % 3) * 0.4, Math.sin(a) * 0.58);
+        leaf.castShadow = true;
+        crown.add(leaf);
+      }
+      group.add(crown);
+    };
+    const desk = (x, z, colorMat = oak, width = 2.2) => {
+      addBox(group, 'desk-top', x, 0.78, z, width, 0.12, 1.05, colorMat);
+      for (const dx of [-width * 0.43, width * 0.43]) {
+        addBox(group, 'desk-leg', x + dx, 0.33, z, 0.1, 0.84, 0.9, darkStone);
+      }
+    };
+    const chair = (x, z, colorMat = chairFabric) => {
+      addBox(group, 'chair-seat', x, 0.48, z, 0.62, 0.14, 0.62, colorMat);
+      addBox(group, 'chair-back', x, 0.88, z - 0.25, 0.62, 0.72, 0.13, colorMat);
+      addBox(group, 'chair-stem', x, 0.2, z, 0.12, 0.45, 0.12, darkStone);
+      addBox(group, 'chair-base', x, 0.05, z, 0.72, 0.08, 0.72, darkStone);
+    };
+    const computer = (x, z) => {
+      addBox(group, 'monitor', x, 1.27, z, 0.82, 0.55, 0.08, darkStone);
+      addBox(group, 'monitor-screen', x, 1.28, z + 0.045, 0.7, 0.43, 0.018, navy, { solid: false, cast: false });
+      addBox(group, 'monitor-stand', x, 0.98, z, 0.11, 0.22, 0.12, darkStone);
+      addBox(group, 'keyboard', x, 0.88, z + 0.28, 0.62, 0.035, 0.22, darkStone, { solid: false, cast: false });
+    };
+
+    const ambient = new T.HemisphereLight('#f0f3f4', '#53605b', 1.15);
+    group.add(ambient);
+    const sun = new T.DirectionalLight('#fff0d6', 2.2);
+    sun.position.set(-15, 23, 16);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.left = -35;
+    sun.shadow.camera.right = 35;
+    sun.shadow.camera.top = 35;
+    sun.shadow.camera.bottom = -35;
+    group.add(sun);
+
+    // Grounds and approach road
+    addFloor(0, 12, 72, 64, material('#78906f', 0.98), -0.24);
+    addBox(group, 'campus-road', 0, -0.16, 23, 40, 0.08, 8, material('#41484a', 0.92), { solid: false });
+    addBox(group, 'walkway', 0, -0.11, 10, 9, 0.08, 24, material('#c7c0b3', 0.82), { solid: false });
+    for (const x of [-18, 18]) {
+      addBox(group, 'gate-pillar', x, 2.2, 23, 1.1, 4.4, 1.1, darkStone);
+      addBox(group, 'gate-cap', x, 4.52, 23, 1.5, 0.25, 1.5, oak, { solid: false });
+    }
+    addBox(group, 'gate-beam', 0, 4.0, 23, 36, 0.7, 0.75, darkStone);
+    addBox(group, 'university-entrance-sign', 0, 2.4, 23.5, 4.4, 0.92, 0.18, navy, { solid: false });
+    addLabel(group, 'KARATINA UNIVERSITY', 0, 2.4, 23.61, 4.0, 0.57, '#142b4f', 66);
+    addBox(group, 'entrance-sign-support', -1.9, 3.3, 23.5, 0.12, 1.28, 0.12, oak, { solid: false });
+    addBox(group, 'entrance-sign-support', 1.9, 3.3, 23.5, 0.12, 1.28, 0.12, oak, { solid: false });
+    addBox(group, 'entrance-sign-trim', 0, 2.89, 23.62, 4.4, 0.055, 0.12, oak, { solid: false });
+    addBox(group, 'entrance-sign-trim', 0, 1.91, 23.62, 4.4, 0.055, 0.12, oak, { solid: false });
+    addBox(group, 'gate-wing-left', -11.5, 1.45, 23, 13, 2.9, 0.3, material('#58615c', 0.68));
+    addBox(group, 'gate-wing-right', 11.5, 1.45, 23, 13, 2.9, 0.3, material('#58615c', 0.68));
+    addBox(group, 'road-line', 0, -0.105, 23, 0.16, 0.015, 7.8, material('#eee6c9', 0.8), { solid: false });
+    for (const [x, z] of [[-25, 8], [-23, 15], [25, 8], [23, 16], [-28, 22], [28, 22]]) tree(x, z);
+    for (const [x, z] of [[-12, 10], [12, 10], [-12, 18], [12, 18]]) {
+      addBox(group, 'bench-seat', x, 0.52, z, 2.2, 0.14, 0.62, oak);
+      addBox(group, 'bench-back', x, 0.94, z - 0.24, 2.2, 0.62, 0.12, wood);
+      addBox(group, 'bench-legs', x, 0.24, z, 0.14, 0.48, 0.14, darkStone);
     }
 
-    if (this.previousFog === undefined) {
-      this.previousFog = this.scene.getAttribute('fog');
+    // One coherent Registry/Student Services building, sized for human navigation.
+    addFloor(0, -15.1, 26, 30.2, tile);
+    addFloor(0, -15.1, 24, 28.5, material('#a18a70', 0.85), 4.08);
+    addBox(group, 'registry-roof', 0, 4.16, -15.1, 26.4, 0.22, 30.5, white);
+    addBox(group, 'registry-left-wall', -12.9, 2.0, -15.1, 0.32, 4.2, 30.2, plaster);
+    addBox(group, 'registry-right-wall', 12.9, 2.0, -15.1, 0.32, 4.2, 30.2, plaster);
+    addWall(-7.65, 0, 10.5, 0.35);
+    addWall(7.65, 0, 10.5, 0.35);
+    addWall(0, -30.2, 26, 0.35);
+    addBox(group, 'front-canopy', 0, 4.12, 0.45, 13, 0.25, 2.4, oak);
+    for (const x of [-6.4, 6.4]) addBox(group, 'entry-column', x, 1.9, 0.48, 0.5, 3.8, 0.55, white);
+
+    // Front facade glazing and open double-door entry.
+    for (const x of [-10.2, -8.0, -5.8, 5.8, 8.0, 10.2]) {
+      addBox(group, 'front-window-frame', x, 1.78, -0.12, 1.75, 2.42, 0.16, darkStone, { solid: false });
+      addBox(group, 'front-glazing', x, 1.78, -0.22, 1.53, 2.16, 0.045, glass, { solid: false, cast: false });
+      addBox(group, 'window-mullion', x, 1.78, -0.26, 0.055, 2.12, 0.03, white, { solid: false, cast: false });
     }
-    this.scene.setAttribute('fog', 'type: exponential; color: #e5e9e5; density: 0.012');
+    for (const [left, right] of [[-12.74, -1.7], [1.7, 12.74]]) {
+      addBox(group, 'front-facade-sill', (left + right) / 2, 0.34, 0, right - left, 0.68, 0.38, plaster);
+    }
+    addBox(group, 'front-facade-upper', 0, 3.45, 0, 25.48, 1.5, 0.38, plaster);
+    for (const [left, right] of [
+      [-12.74, -10.965], [-9.435, -8.765], [-7.235, -6.565], [-5.035, -1.7],
+      [1.7, 5.035], [6.565, 7.235], [8.765, 9.435], [10.965, 12.74],
+    ]) {
+      addBox(group, 'front-facade-pier', (left + right) / 2, 1.78, 0, right - left, 2.16, 0.38, plaster);
+    }
+    addBox(group, 'entry-header', 0, 3.55, 0, 3.4, 0.9, 0.38, plaster);
+    addLabel(group, 'ACADEMIC & STUDENT SERVICES', 0, 3.58, -0.22, 8.1, 0.56);
+    this._makeDoor(addDoor, group, { name: 'main entrance left', x: -0.72, z: -0.02, width: 1.38, rotation: 0, hingeSide: -1 }, wood, collidable);
+    this._makeDoor(addDoor, group, { name: 'main entrance right', x: 0.72, z: -0.02, width: 1.38, rotation: 0, hingeSide: 1 }, wood, collidable);
+    this.doors.forEach((door) => { if (door.userData.door.name.startsWith('main entrance')) this._toggleDoor(door, true); });
+
+    // Lobby: reception, queuing space, registry counter and UniGuide kiosk.
+    addBox(group, 'reception-front', -2.0, 0.64, -8.0, 4.6, 1.22, 0.34, wood);
+    addBox(group, 'reception-worktop', -2.0, 1.3, -7.88, 4.9, 0.14, 0.72, oak);
+    addBox(group, 'counter-inlay', -2.0, 0.72, -7.81, 3.4, 0.62, 0.035, material('#d2b798', 0.8), { solid: false });
+    addLabel(group, 'RECEPTION  •  REGISTRATION  •  RECORDS', -2.0, 1.63, -7.82, 5.1, 0.42);
+    for (const x of [-3.3, -1.6, -0.1]) {
+      computer(x, -7.55);
+      chair(x, -6.9);
+    }
+    for (const x of [3.8, 5.8, 7.8, 9.8]) {
+      for (const z of [-2.7, -4.4]) {
+        addBox(group, 'waiting-seat', x, 0.48, z, 1.32, 0.18, 0.72, chairFabric);
+        addBox(group, 'waiting-back', x, 0.92, z - 0.28, 1.32, 0.78, 0.16, chairFabric);
+        addBox(group, 'seat-leg', x - 0.48, 0.22, z, 0.1, 0.46, 0.1, darkStone);
+        addBox(group, 'seat-leg', x + 0.48, 0.22, z, 0.1, 0.46, 0.1, darkStone);
+      }
+    }
+    for (const [x, z] of [[-9.5, -4], [10.0, -4], [-9.5, -11], [10.0, -11]]) {
+      addBox(group, 'lobby-pillar', x, 1.95, z, 0.38, 3.9, 0.38, concrete);
+    }
+    // Corridor opens at the back of the lobby and connects real rooms.
+    addWall(-8.5, -10.2, 8.8, 0.28);
+    addWall(8.5, -10.2, 8.8, 0.28);
+    const westDoorways = [
+      { name: 'academic registry', x: -4.02, z: -11.95, width: 1.35, rotation: Math.PI / 2, hingeSide: 1 },
+      { name: 'admissions office', x: -4.02, z: -15.25, width: 1.35, rotation: Math.PI / 2, hingeSide: 1 },
+      { name: 'examinations office', x: -4.02, z: -18.45, width: 1.35, rotation: Math.PI / 2, hingeSide: 1 },
+      { name: 'student affairs office', x: -4.02, z: -21.75, width: 1.35, rotation: Math.PI / 2, hingeSide: 1 },
+      { name: 'academic advising office', x: -4.02, z: -24.8, width: 1.4, rotation: Math.PI / 2, hingeSide: 1 },
+      { name: 'deans office', x: -4.02, z: -27.15, width: 1.35, rotation: Math.PI / 2, hingeSide: 1 },
+    ];
+    const eastDoorways = [
+      { name: 'computer laboratory', x: 4.02, z: -13.1, width: 1.6, rotation: Math.PI / 2, hingeSide: -1 },
+      { name: 'library', x: 4.02, z: -17.5, width: 1.5, rotation: Math.PI / 2, hingeSide: -1 },
+      { name: 'lecture room 01', x: 4.02, z: -23.0, width: 1.7, rotation: Math.PI / 2, hingeSide: -1 },
+      { name: 'student common area', x: 4.02, z: -27.5, width: 1.7, rotation: Math.PI / 2, hingeSide: -1 },
+    ];
+    addCorridorWall(-4.0, -10.2, -30.0, westDoorways);
+    addCorridorWall(4.0, -10.2, -30.0, eastDoorways);
+
+    // West wing: registry, admissions, examinations, student affairs and advising.
+    for (const z of [-13.65, -16.95, -20.05, -23.35, -26.5]) addWall(-8.5, z, 8.7, 0.2);
+    // Dean's and staff offices share the rear suite, joined by a real internal doorway.
+    addBox(group, 'staff-suite-wall-upper', -8.5, 2, -27.05, 0.22, 4, 1.1, plaster);
+    addBox(group, 'staff-suite-wall-lower', -8.5, 2, -29.3, 0.22, 4, 1.0, plaster);
+
+    // East wing: laboratory, library, lecture room and student common area.
+    for (const z of [-15.1, -20.05, -25.1]) addWall(8.5, z, 8.7, 0.2);
+
+    this._buildRoom({ addBox, addWall, addLabel, desk, chair, computer, materials: { plaster, concrete, wood, oak, navy, glass, carpet, chairFabric, darkStone, material }, group });
+    const roomDoors = [
+      ...westDoorways,
+      ...eastDoorways,
+      { name: 'staff offices', x: -8.5, z: -28.2, width: 1.2, rotation: Math.PI / 2, hingeSide: -1 },
+    ];
+    roomDoors.forEach((spec) => addDoor(spec));
+    for (const room of westDoorways) addRoomSign(-1, room.name.toUpperCase(), room.z);
+    for (const room of eastDoorways) addRoomSign(1, room.name.toUpperCase(), room.z);
+    const staffBoard = new T.Mesh(new T.BoxGeometry(2.7, 0.62, 0.16), material('#bd9c61', 0.5));
+    staffBoard.position.set(-8.5, 2.82, -28.2);
+    staffBoard.rotation.y = Math.PI / 2;
+    staffBoard.castShadow = true;
+    group.add(staffBoard);
+    addLabel(group, 'STAFF OFFICES', -8.38, 2.82, -28.2, 2.55, 0.44, '#142b4f', 36, Math.PI / 2);
+
+    // UniGuide physical kiosk near the public reception; click it or press E nearby.
+    const kiosk = new T.Group();
+    kiosk.name = 'uniguide-kiosk';
+    kiosk.position.set(8.2, 0, -7.4);
+    group.add(kiosk);
+    addBox(kiosk, 'kiosk-pedestal', 0, 0.66, 0, 1.5, 1.32, 0.82, navy);
+    addBox(kiosk, 'kiosk-screen-frame', 0, 1.72, -0.12, 1.42, 0.84, 0.14, darkStone);
+    addBox(kiosk, 'kiosk-screen', 0, 1.72, -0.21, 1.22, 0.64, 0.035, material('#0e2136', 0.25, { emissive: '#071a2b', emissiveIntensity: 0.3 }), { solid: false });
+    addLabel(kiosk, 'UNIGUIDE AI  •  ASK HERE', 0, 1.76, -0.235, 1.12, 0.38, '#0f2947', 38);
+    kiosk.userData.interaction = 'kiosk';
+    this.interactables.push(kiosk);
+    addBox(group, 'kiosk-sign-backing', 8.2, 2.45, -7.98, 2.6, 0.48, 0.12, navy, { solid: false });
+    addLabel(group, 'UNIGUIDE AI ADVISING', 8.2, 2.45, -8.05, 2.45, 0.34, '#142b4f', 32);
+
+    // Offices, wall trims, lamps and daylight glazing.
+    for (const z of [-12, -16, -20, -24, -28]) addLight('#fff1cf', 0.68, 0, 3.45, z, 12);
+    for (const z of [-3.1, -6.3, -9.5]) {
+      addBox(group, 'window-sill', -12.7, 1.35, z, 0.1, 0.1, 2.4, oak, { solid: false });
+      addBox(group, 'window-sill', 12.7, 1.35, z, 0.1, 0.1, 2.4, oak, { solid: false });
+    }
+    group.updateMatrixWorld(true);
+    for (const item of this.colliders) item.bounds = new T.Box3().setFromObject(item.mesh);
+  }
+
+  _makeDoor(factory, _group, spec) {
+    const door = factory(spec);
+    door.userData.door.collider = this.colliders.find((c) => c.mesh === door) || null;
+    return door;
+  }
+
+  _buildRoom({ addBox, addWall, addLabel, desk, chair, computer, materials, group }) {
+    const { concrete, carpet, wood, oak, glass, chairFabric, darkStone } = materials;
+    const rug = materials.material('#788078', 0.96);
+    const roomFloor = (side, z, depth, finish = carpet) =>
+      addBox(group, 'room-floor', side * 8.5, 0.015, z, 8.7, 0.04, depth, finish, { solid: false });
+
+    // West wing administrative rooms.
+    roomFloor(-1, -11.95, 3.3, rug);
+    addBox(group, 'registry-counter', -9.1, 0.65, -12.55, 4.4, 1.2, 0.32, wood);
+    addBox(group, 'registry-counter-top', -9.1, 1.3, -12.55, 4.7, 0.14, 0.62, oak);
+    for (const x of [-10.6, -8.0]) { computer(x, -12.4); chair(x, -11.7, chairFabric); }
+    addBox(group, 'registry-record-shelves', -12.2, 1.5, -11.0, 0.45, 3, 1.7, wood);
+
+    roomFloor(-1, -15.3, 3.3, carpet);
+    desk(-9.0, -15.85, oak, 2.3);
+    desk(-11.5, -14.65, oak, 2.0);
+    computer(-9.0, -15.85);
+    chair(-9.0, -14.98, chairFabric);
+    chair(-11.5, -14.65, chairFabric);
+    addBox(group, 'admissions-waiting-seat', -7.0, 0.48, -14.75, 1.55, 0.18, 0.72, chairFabric);
+    addBox(group, 'admissions-waiting-back', -7.0, 0.92, -15.02, 1.55, 0.78, 0.16, chairFabric);
+
+    roomFloor(-1, -18.5, 3.1, rug);
+    desk(-9.0, -19.0, oak, 2.5);
+    computer(-9.0, -19.0);
+    chair(-9.0, -18.12, chairFabric);
+    for (const x of [-11.8, -7.0]) addBox(group, 'examination-file-cabinet', x, 1.05, -17.25, 1.0, 2.1, 1.25, concrete);
+
+    roomFloor(-1, -21.7, 3.3, carpet);
+    addBox(group, 'student-affairs-desk', -9.0, 0.68, -22.25, 3.0, 1.25, 1.0, wood);
+    addBox(group, 'student-affairs-table', -11.4, 0.72, -21.15, 1.8, 0.12, 1.1, oak);
+    for (const x of [-11.7, -9.5, -7.0]) chair(x, -22.8, chairFabric);
+
+    roomFloor(-1, -24.9, 3.15, rug);
+    desk(-9.0, -25.45, wood, 3.0);
+    computer(-9.0, -25.45);
+    chair(-9.0, -24.55, chairFabric);
+    chair(-11.0, -23.95, chairFabric);
+    chair(-7.0, -23.95, chairFabric);
+    addBox(group, 'advising-file-cabinet', -12.0, 1.0, -24.8, 0.65, 2.0, 1.4, concrete);
+
+    // Dean's office and a connected staff suite in the rear west wing.
+    roomFloor(-1, -27.1, 1.9, carpet);
+    desk(-6.5, -29.3, wood, 2.8);
+    chair(-4.8, -29.3, chairFabric);
+    roomFloor(-1, -28.95, 2.1, rug);
+    for (const x of [-10.0, -11.8]) {
+      desk(x, -29.55, oak, 1.5);
+      chair(x, -28.95, chairFabric);
+    }
+
+    // East wing: lab, library, lecture room and student common area.
+    roomFloor(1, -12.65, 4.7, carpet);
+    for (const x of [5.7, 8.5, 11.1]) {
+      desk(x, -11.8, oak, 1.7);
+      computer(x, -11.8);
+      chair(x, -11.0, chairFabric);
+      desk(x, -12.4, oak, 1.7);
+      computer(x, -12.4);
+      chair(x, -13.15, chairFabric);
+    }
+    addBox(group, 'lab-display', 8.5, 2.2, -14.78, 4.8, 2.35, 0.18, darkStone);
+    addBox(group, 'lab-display-screen', 8.5, 2.2, -14.66, 4.45, 1.98, 0.035, materials.navy, { solid: false });
+    addLabel(group, 'STUDENT WORKSTATIONS', 8.5, 3.08, -14.61, 4.2, 0.36, '#112747', 36);
+
+    roomFloor(1, -17.55, 4.9, rug);
+    for (const z of [-15.65, -19.45]) {
+      addBox(group, 'library-bookshelf', 12.0, 1.35, z, 0.55, 2.7, 3.1, wood);
+      for (let shelf = 0; shelf < 3; shelf++) {
+        addBox(group, 'library-shelf', 11.65, 0.7 + shelf * 0.72, z, 0.18, 0.1, 3.0, oak);
+        for (let book = 0; book < 5; book++) {
+          addBox(group, 'library-book', 11.47, 0.92 + shelf * 0.72, z - 1.15 + book * 0.5, 0.14, 0.42, 0.3,
+            materials.material(['#6b4236', '#344b66', '#8a744d', '#47624f', '#714d70'][book], 0.8));
+        }
+      }
+    }
+    for (const x of [6.8, 9.2]) {
+      desk(x, -17.55, oak, 1.7);
+      chair(x, -16.8, chairFabric);
+      chair(x, -18.3, chairFabric);
+    }
+    addBox(group, 'library-return-desk', 6.0, 0.68, -19.35, 2.5, 1.22, 0.8, wood);
+
+    roomFloor(1, -22.55, 5.0, carpet);
+    for (let row = 0; row < 3; row++) {
+      const z = -21.15 - row * 1.4;
+      addBox(group, 'lecture-table', 9.0, 0.95 + row * 0.12, z, 5.0, 0.16, 0.72, oak);
+      for (const x of [7.0, 9.0, 11.0]) chair(x, z + 0.62, chairFabric);
+    }
+    addBox(group, 'lecture-screen-frame', 8.5, 2.65, -24.82, 5.2, 2.2, 0.16, darkStone);
+    addBox(group, 'lecture-screen', 8.5, 2.65, -24.7, 4.85, 1.88, 0.035, glass, { solid: false });
+    addLabel(group, 'LECTURE ROOM', 8.5, 3.0, -24.65, 3.7, 0.42, '#15304e');
+
+    roomFloor(1, -27.55, 4.9, rug);
+    for (const x of [6.4, 8.5, 10.6]) {
+      addBox(group, 'common-area-sofa-seat', x, 0.48, -27.75, 1.8, 0.18, 0.78, chairFabric);
+      addBox(group, 'common-area-sofa-back', x, 0.9, -28.05, 1.8, 0.75, 0.16, chairFabric);
+    }
+    addBox(group, 'common-area-coffee-table', 8.5, 0.6, -26.45, 3.5, 0.12, 0.9, oak);
+  }
+
+  _bindControls() {
+    const canvas = this.scene.canvas;
+    const rig = this.scene.querySelector('#ar-rig');
+    const camera = this.scene.querySelector('#ar-camera');
+    if (!canvas || !rig || !camera) return;
+    this.canvas = canvas;
+    this.rig = rig.object3D;
+    this.camera = camera.object3D;
+    this.mouseLook.yaw = this.rig.rotation.y;
+    this._keyDown = (event) => {
+      if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(event.key.toLowerCase())) {
+        if (this.pointerLocked) event.preventDefault();
+        this.keys.add(event.key.toLowerCase());
+      }
+      if (event.key.toLowerCase() === 'e' && this.pointerLocked) {
+        const kiosk = this.world?.object3D?.getObjectByName('uniguide-kiosk')?.position;
+        if (kiosk && Math.hypot(this.rig.position.x - kiosk.x, this.rig.position.z - kiosk.z) <= 2.8) this.openKiosk();
+        else this.interactAtCenter();
+      }
+      if (event.key === 'Escape') this._setWalking(false);
+    };
+    this._keyUp = (event) => this.keys.delete(event.key.toLowerCase());
+    this._mouseMove = (event) => {
+      if (!this.pointerLocked) return;
+      this.mouseLook.yaw -= event.movementX * this.lookSensitivity;
+      this.mouseLook.pitch -= event.movementY * this.lookSensitivity;
+      this.mouseLook.pitch = Math.max(-1.35, Math.min(1.35, this.mouseLook.pitch));
+      this.rig.rotation.y = this.mouseLook.yaw;
+      this.camera.rotation.x = this.mouseLook.pitch;
+    };
+    this._pointerLockChange = () => {
+      this.pointerLocked = document.pointerLockElement === canvas;
+      if (!this.pointerLocked) this.keys.clear();
+      this._setWalking(this.pointerLocked);
+    };
+    this._canvasClick = (event) => {
+      if (this.pointerLocked) {
+        this.interactAtCenter();
+        return;
+      }
+      this._interactAtPointer(event);
+    };
+    window.addEventListener('keydown', this._keyDown);
+    window.addEventListener('keyup', this._keyUp);
+    document.addEventListener('mousemove', this._mouseMove);
+    document.addEventListener('pointerlockchange', this._pointerLockChange);
+    canvas.addEventListener('click', this._canvasClick);
+  }
+
+  _setWalking(active) {
+    this.isWalking = active;
+    document.querySelector('.walk-prompt')?.classList.toggle('active', active);
+    document.querySelector('.walk-reticle')?.classList.toggle('active', active);
+    document.querySelector('#walk-toggle')?.classList.toggle('active', active);
+  }
+
+  enterWalkMode() {
+    if (!this.canvas?.requestPointerLock) return false;
+    if (this.tourActive) {
+      this.stopTour();
+      document.dispatchEvent(new CustomEvent('uniguide:tour-stop'));
+    }
+    this.canvas.requestPointerLock();
     return true;
   }
 
-  _campusEntity(tag, attributes = {}, parent = this.world) {
-    const entity = document.createElement(tag);
-    entity.setAttribute('data-uniguide-campus', '');
-    Object.entries(attributes).forEach(([name, value]) => entity.setAttribute(name, value));
-    parent.appendChild(entity);
-    return entity;
+  exitWalkMode() {
+    if (document.pointerLockElement) document.exitPointerLock();
+    this._setWalking(false);
   }
 
-  _buildCampusEnvironment() {
-    const box = (position, size, material, parent = this.world, extra = {}) => this._campusEntity('a-box', {
-      position,
-      width: size[0],
-      height: size[1],
-      depth: size[2],
-      material,
-      ...extra,
-    }, parent);
-    const stone = 'color: #b7b2a7; roughness: 0.9; metalness: 0.02';
-    const trim = 'color: #e3ded2; roughness: 0.84; metalness: 0.02';
-    const glass = 'color: #68838a; roughness: 0.38; metalness: 0.12';
-    const frame = 'color: #46565a; roughness: 0.52; metalness: 0.18';
-    const shadow = 'cast: true; receive: true';
-
-    this._campusEntity('a-entity', { light: { type: 'ambient', color: '#f1f0e9', intensity: 0.82 } });
-    this._campusEntity('a-entity', {
-      light: {
-        type: 'directional',
-        color: '#fff4df',
-        intensity: 1.45,
-        castShadow: true,
-        shadowMapWidth: 1024,
-        shadowMapHeight: 1024,
-        shadowCameraLeft: -12,
-        shadowCameraRight: 12,
-        shadowCameraTop: 10,
-        shadowCameraBottom: -6,
-        shadowCameraNear: 0.5,
-        shadowCameraFar: 35,
-        shadowBias: -0.0004,
-        shadowRadius: 4,
-      },
-      position: '-4 8 3',
-    });
-
-    this._campusEntity('a-plane', {
-      position: '0 -1.48 -7',
-      rotation: '-90 0 0',
-      width: 34,
-      height: 32,
-      material: 'color: #788477; roughness: 0.98; metalness: 0',
-      shadow: 'receive: true',
-    });
-    box('0 -1.36 -10', [10.2, 0.2, 2.5], trim, this.world, { shadow });
-    box('0 0.45 -10.5', [9.1, 3.86, 1.45], stone, this.world, { shadow });
-    box('0 2.48 -10.5', [9.65, 0.22, 1.8], trim, this.world, { shadow });
-
-    for (const x of [-3.4, -2.25, -1.1, 1.1, 2.25, 3.4]) {
-      box(`${x} 0.88 -9.72`, [0.82, 1.08, 0.08], frame);
-      box(`${x} 0.88 -9.665`, [0.68, 0.92, 0.035], glass);
-      box(`${x} 0.88 -9.635`, [0.035, 0.92, 0.04], trim);
-    }
-
-    box('0 -0.57 -9.67', [1.55, 1.82, 0.1], frame);
-    box('-0.37 -0.57 -9.6', [0.62, 1.68, 0.04], glass);
-    box('0.37 -0.57 -9.6', [0.62, 1.68, 0.04], glass);
-    box('0 0.42 -9.48', [2.25, 0.16, 0.4], trim);
-
-    for (const x of [-4.18, 4.18]) {
-      box(`${x} 0.48 -9.68`, [0.16, 3.32, 0.14], trim);
-    }
-
-    box('0 1.96 -9.69', [3.7, 0.42, 0.12], frame);
-    const sign = this._campusEntity('a-entity', {
-      position: '0 1.96 -9.6',
-      text: { value: 'KARATINA UNIVERSITY', align: 'center', color: '#f1eee4', width: 3.4, wrapCount: 28 },
-    });
-    sign.setAttribute('scale', '0.72 0.72 0.72');
+  walkTick(deltaMs = 16) {
+    if (!this.pointerLocked || !this.rig || this.tourActive) return;
+    this._updateInteractionPrompt();
+    const dt = Math.min(deltaMs / 1000, 0.05);
+    const forward = Number(this.keys.has('w') || this.keys.has('arrowup')) - Number(this.keys.has('s') || this.keys.has('arrowdown'));
+    const sideways = Number(this.keys.has('d') || this.keys.has('arrowright')) - Number(this.keys.has('a') || this.keys.has('arrowleft'));
+    if (!forward && !sideways) return;
+    const length = Math.hypot(forward, sideways) || 1;
+    const speed = this.walkSpeed * dt / length;
+    const yaw = this.rig.rotation.y;
+    const dx = (-Math.sin(yaw) * forward + Math.cos(yaw) * sideways) * speed;
+    const dz = (-Math.cos(yaw) * forward - Math.sin(yaw) * sideways) * speed;
+    this._moveWithCollision(dx, dz);
   }
 
-  findCourse(code) { return this.scene ? this.scene.querySelector(this.courseSelector(code)) : null; }
+  _moveWithCollision(dx, dz) {
+    const p = this.rig.position;
+    if (this.canOccupy(p.x + dx, p.z)) p.x += dx;
+    if (this.canOccupy(p.x, p.z + dz)) p.z += dz;
+  }
 
-  select(code) {
-    if (!this.findCourse(code)) return false;
-    if (this.selectedCourse && this.selectedCourse !== code) this.setCourseStatus(this.selectedCourse, 'neutral');
-    this.selectedCourse = code;
-    this.setCourseStatus(code, 'target');
+  canOccupy(x, z) {
+    const radius = 0.32;
+    if (x < -34 || x > 34 || z < -31.5 || z > 28) return false;
+    for (const item of this.colliders) {
+      if (!item.enabled) continue;
+      const box = item.dynamic ? new AFRAME.THREE.Box3().setFromObject(item.mesh) : item.bounds;
+      if (box && x + radius > box.min.x && x - radius < box.max.x && z + radius > box.min.z && z - radius < box.max.z &&
+          box.max.y > 0.05 && box.min.y < 1.85) return false;
+    }
+    return true;
+  }
+
+  _interactAtPointer(event) {
+    const rect = this.canvas.getBoundingClientRect();
+    this._raycast((event.clientX - rect.left) / rect.width * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+  }
+
+  interactAtCenter() { this._raycast(0, 0); }
+
+  _raycast(x, y) {
+    if (!this.camera) return;
+    const T = AFRAME.THREE;
+    const raycaster = new T.Raycaster();
+    raycaster.setFromCamera(new T.Vector2(x, y), this.camera);
+    const targets = this.interactables.flatMap((item) => item.isGroup ? item.children : [item]);
+    const hit = raycaster.intersectObjects(targets, true)[0];
+    if (!hit || hit.distance > 4) {
+      if (!this.pointerLocked) this.enterWalkMode();
+      return;
+    }
+    let node = hit.object;
+    while (node && !node.userData.door && !node.userData.interaction) node = node.parent;
+    if (node?.userData.door) this._toggleDoor(node);
+    else if (node?.userData.interaction === 'kiosk') this.openKiosk();
+  }
+
+  _toggleDoor(door, forceOpen = null) {
+    const data = door.userData.door;
+    if (!data) return;
+    data.open = forceOpen === null ? !data.open : forceOpen;
+    data.target = data.open ? data.baseRotation + 1.2 : data.baseRotation;
+    const collider = this.colliders.find((item) => item.mesh === door);
+    if (collider) collider.enabled = !data.open;
+    door.userData.openTarget = data.target;
+    const animate = () => {
+      const diff = door.userData.openTarget - data.hinge.rotation.y;
+      if (Math.abs(diff) < 0.025) {
+        data.hinge.rotation.y = door.userData.openTarget;
+        return;
+      }
+      data.hinge.rotation.y += diff * 0.22;
+      requestAnimationFrame(animate);
+    };
+    animate();
+    const status = document.querySelector('[data-scene-status]');
+    if (status) status.textContent = `${data.name}: ${data.open ? 'open' : 'closed'}`;
+  }
+
+  openKiosk() {
+    const kioskPosition = this.world?.object3D?.getObjectByName('uniguide-kiosk')?.position;
+    if (!this.rig || !kioskPosition || Math.hypot(this.rig.position.x - kioskPosition.x, this.rig.position.z - kioskPosition.z) > 2.8) {
+      const status = document.querySelector('[data-scene-status]');
+      if (status) status.textContent = 'Walk up to the UniGuide kiosk to use it';
+      return false;
+    }
+    const panel = document.querySelector('#kiosk-query');
+    panel?.classList.add('kiosk-active');
+    this.exitWalkMode();
+    document.querySelector('#kiosk-input')?.focus();
+    const status = document.querySelector('[data-scene-status]');
+    if (status) status.textContent = 'UNIGUIDE KIOSK READY — type your question';
+    return true;
+  }
+
+  _updateInteractionPrompt() {
+    const kioskPosition = this.world?.object3D?.getObjectByName('uniguide-kiosk')?.position;
+    const nearKiosk = kioskPosition && Math.hypot(this.rig.position.x - kioskPosition.x, this.rig.position.z - kioskPosition.z) <= 2.8;
+    const prompt = document.querySelector('.walk-prompt');
+    if (prompt && this.pointerLocked) prompt.textContent = nearKiosk
+      ? 'WASD move  ·  Mouse look  ·  E use UniGuide kiosk  ·  Esc exit'
+      : 'WASD move  ·  Mouse look  ·  Aim at a door and press E  ·  Esc exit';
+  }
+
+  _moveRig(dx, dy, dz) {
+    if (!this.rig) return false;
+    this._moveWithCollision(dx, dz);
+    this.rig.position.y = Math.max(0, Math.min(0.4, this.rig.position.y + dy));
+    return true;
+  }
+
+  forward() { return this._moveRig(0, 0, -1.1); }
+  back() { return this._moveRig(0, 0, 1.1); }
+  left() { return this._moveRig(-1.1, 0, 0); }
+  right() { return this._moveRig(1.1, 0, 0); }
+
+  reset() {
+    if (!this.rig || !this.initialRigPosition) return false;
+    if (this.tourActive) document.dispatchEvent(new CustomEvent('uniguide:tour-stop'));
+    this.stopTour();
+    this.rig.position.set(this.initialRigPosition.x, this.initialRigPosition.y, this.initialRigPosition.z);
+    this.rig.rotation.y = this.initialRigRotation ?? 0;
+    this.camera.rotation.x = 0;
+    this.mouseLook = { yaw: this.rig.rotation.y, pitch: 0 };
+    const status = document.querySelector('[data-scene-status]');
+    if (status) status.textContent = '3D READY — main entrance';
     return true;
   }
 
   onShow() {
     if (typeof this.scene?.resize === 'function') requestAnimationFrame(() => this.scene.resize());
+    if (!this.initialized && this.initOptions) this.init(this.initOptions);
     return Boolean(this.scene);
   }
 
-  forward() { return this._moveRig(0, 0, -0.8); }
-  back() { return this._moveRig(0, 0, 0.8); }
-  left() { return this._moveRig(-0.8, 0, 0); }
-  right() { return this._moveRig(0.8, 0, 0); }
-
-  _moveRig(dx, dy, dz) {
-    const rig = this.scene?.querySelector('#ar-rig');
-    if (!rig) return false;
-    const position = rig.getAttribute('position') || { x: 0, y: 0, z: 0 };
-    rig.setAttribute('position', `${position.x + dx} ${position.y + dy} ${position.z + dz}`);
-    return true;
-  }
-
-  reset() {
-    const rig = this.scene?.querySelector('#ar-rig');
-    if (!rig || !this.initialRigPosition) return false;
-    const { x, y, z } = this.initialRigPosition;
-    rig.setAttribute('position', `${x} ${y} ${z}`);
-    this.clearHighlights();
-    return true;
-  }
-
   tour(active) {
-    clearInterval(this.tourTimer);
-    this.tourTimer = null;
-    if (!active || !this.courses.length) return false;
-    let index = 0;
-    this.tourTimer = setInterval(() => {
-      const course = this.courses[index % this.courses.length];
-      this.select(course.code);
-      this.updateHud(this.hud, {
-        intent: 'guided tour',
-        decisionStatus: 'information',
-        confidence: '—',
-        certaintyFactor: '—',
-        visualizationData: { targetCourse: course.code },
-      });
-      index += 1;
-    }, 1400);
+    if (!active) return this.stopTour();
+    if (!this.initialized || !this.rig) return false;
+    const start = this.initialRigPosition;
+    if (start && Math.hypot(this.rig.position.x - start.x, this.rig.position.z - start.z) > 2.5) {
+      const status = document.querySelector('[data-scene-status]');
+      if (status) {
+        status.hidden = false;
+        status.textContent = 'Return to the main entrance with Reset before starting the guided tour.';
+      }
+      return false;
+    }
+    this.stopTour();
+    this.tourActive = true;
+    this.tourPaused = false;
+    this.tourStopPositions = [];
+    if (this.camera) this.camera.rotation.x = 0;
+    this.mouseLook.pitch = 0;
+    for (const door of this.doors) {
+      if (!door.userData.door.open) this._toggleDoor(door, true);
+    }
+    this._arriveAtTourStop(0);
+    return true;
+  }
+
+  _arriveAtTourStop(index) {
+    const stop = CAMPUS_TOUR_STOPS[index];
+    if (!stop || !this.tourActive) return;
+    this.tourStopIndex = index;
+    this.tourDestinationIndex = -1;
+    this.tourStopPositions[index] = { x: this.rig.position.x, z: this.rig.position.z };
+    this.tourSpeechFinished = false;
+    this.tourSpeechPending = true;
+    const status = document.querySelector('[data-scene-status]');
+    if (status) {
+      status.hidden = false;
+      status.dataset.status = 'information';
+      status.textContent = `GUIDED TOUR ${index + 1}/${CAMPUS_TOUR_STOPS.length}: ${stop.name}`;
+    }
+    const title = document.querySelector('#tour-location');
+    const subtitle = document.querySelector('#tour-subtitle');
+    const panel = document.querySelector('#tour-caption');
+    if (title) title.textContent = stop.name;
+    if (subtitle) subtitle.textContent = stop.narration;
+    panel?.classList.add('is-active');
+    document.querySelector('.reasoning-panel')?.classList.add('tour-hidden');
+    const info = document.querySelector('#explorer-info');
+    if (info) {
+      const description = stop.narration.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      info.innerHTML = `<h3>${stop.name}</h3><p>${description}</p><span class="demo-tag">Illustrative campus tour · not official university policy</span>`;
+    }
+    document.dispatchEvent(new CustomEvent('uniguide:tour-location', { detail: { index, total: CAMPUS_TOUR_STOPS.length, name: stop.name } }));
+    this._speakTourStop(stop);
+    this._scheduleTourDwell(TOUR_STOP_DWELL_MS);
+  }
+
+  _speakTourStop(stop) {
+    const speech = window.speechSynthesis;
+    if (!speech || typeof window.SpeechSynthesisUtterance !== 'function') {
+      this.tourSpeechPending = false;
+      this.tourSpeechFinished = true;
+      this._tryAdvanceTour();
+      return;
+    }
+    speech.cancel();
+    const utterance = new window.SpeechSynthesisUtterance(stop.narration);
+    utterance.rate = this.tourSpeechRate;
+    const voices = speech.getVoices();
+    utterance.voice = voices.find((voice) => /^en-KE$/i.test(voice.lang))
+      || voices.find((voice) => /^en-GB/i.test(voice.lang))
+      || voices.find((voice) => /^en-US/i.test(voice.lang))
+      || voices.find((voice) => /^en/i.test(voice.lang))
+      || null;
+    utterance.onend = () => {
+      if (this.tourUtterance !== utterance) return;
+      this.tourSpeechPending = false;
+      this.tourSpeechFinished = true;
+      this._tryAdvanceTour();
+    };
+    utterance.onerror = (event) => {
+      if (this.tourUtterance !== utterance) return;
+      this.tourSpeechPending = false;
+      this.tourSpeechFinished = true;
+      console.warn('Tour speech synthesis failed; subtitles remain available.', event.error);
+      this._tryAdvanceTour();
+    };
+    this.tourUtterance = utterance;
+    speech.speak(utterance);
+    if (this.tourPaused) speech.pause();
+  }
+
+  _scheduleTourDwell(delay) {
+    clearTimeout(this.tourWaitTimer);
+    this.tourWaitRemaining = delay;
+    this.tourWaitStartedAt = performance.now();
+    if (this.tourPaused) return;
+    this.tourWaitTimer = setTimeout(() => {
+      this.tourWaitTimer = null;
+      this.tourWaitRemaining = 0;
+      this._tryAdvanceTour();
+    }, delay);
+  }
+
+  _tryAdvanceTour() {
+    if (!this.tourActive || this.tourPaused || this.tourSpeechPending || this.tourWaitTimer) return;
+    if (this.tourDestinationIndex >= 0) return;
+    if (this.tourStopIndex + 1 >= CAMPUS_TOUR_STOPS.length) {
+      this.stopTour('GUIDED TOUR COMPLETE — use Walk Campus to explore freely.');
+      document.dispatchEvent(new CustomEvent('uniguide:tour-stop'));
+      return;
+    }
+    this._moveTourTo(this.tourStopIndex + 1, CAMPUS_TOUR_STOPS[this.tourStopIndex + 1].path);
+  }
+
+  _moveTourTo(destinationIndex, path) {
+    this.tourDestinationIndex = destinationIndex;
+    this.tourPath = path.map(({ x, z }) => ({ x, z }));
+    this.tourWaypoint = 0;
+    this.tourPreviousFrameTime = 0;
+    if (!this.tourPath.length) {
+      this._arriveAtTourStop(destinationIndex);
+      return;
+    }
+    this._runTourFrame();
+  }
+
+  _runTourFrame(time = 0) {
+    if (!this.tourActive || this.tourPaused || this.tourDestinationIndex < 0) return;
+    const target = this.tourPath[this.tourWaypoint];
+    if (!target) {
+      this._arriveAtTourStop(this.tourDestinationIndex);
+      return;
+    }
+    const dt = Math.min(Math.max((time - (this.tourPreviousFrameTime || time)) / 1000, 0), 0.05);
+    this.tourPreviousFrameTime = time;
+    const dx = target.x - this.rig.position.x;
+    const dz = target.z - this.rig.position.z;
+    const distance = Math.hypot(dx, dz);
+    if (distance <= 0.12) {
+      this.tourWaypoint++;
+      if (this.tourWaypoint >= this.tourPath.length) {
+        this._arriveAtTourStop(this.tourDestinationIndex);
+        return;
+      }
+    } else if (dt > 0) {
+      const step = Math.min(distance, this.tourSpeed * dt);
+      this._moveWithCollision(dx / distance * step, dz / distance * step);
+      const yaw = Math.atan2(-dx, -dz);
+      const yawDiff = Math.atan2(Math.sin(yaw - this.rig.rotation.y), Math.cos(yaw - this.rig.rotation.y));
+      this.rig.rotation.y += yawDiff * Math.min(1, dt * 5);
+      this.mouseLook.yaw = this.rig.rotation.y;
+    }
+    this.tourFrame = requestAnimationFrame((nextTime) => this._runTourFrame(nextTime));
+  }
+
+  pauseTour() {
+    if (!this.tourActive || this.tourPaused) return false;
+    this.tourPaused = true;
+    if (this.tourFrame) cancelAnimationFrame(this.tourFrame);
+    this.tourFrame = null;
+    if (this.tourWaitTimer) {
+      clearTimeout(this.tourWaitTimer);
+      this.tourWaitRemaining = Math.max(0, this.tourWaitRemaining - (performance.now() - this.tourWaitStartedAt));
+      this.tourWaitTimer = null;
+    }
+    window.speechSynthesis?.pause?.();
+    return true;
+  }
+
+  resumeTour() {
+    if (!this.tourActive || !this.tourPaused) return false;
+    this.tourPaused = false;
+    window.speechSynthesis?.resume?.();
+    if (this.tourWaitRemaining) this._scheduleTourDwell(this.tourWaitRemaining);
+    if (this.tourDestinationIndex >= 0) this._runTourFrame();
+    else this._tryAdvanceTour();
+    return true;
+  }
+
+  nextTourStop() {
+    if (!this.tourActive) return false;
+    const targetIndex = Math.min(CAMPUS_TOUR_STOPS.length - 1, (this.tourDestinationIndex >= 0 ? this.tourDestinationIndex : this.tourStopIndex) + 1);
+    if (targetIndex === this.tourStopIndex) return false;
+    const route = this.tourDestinationIndex >= 0
+      ? [...this.tourPath.slice(this.tourWaypoint), ...CAMPUS_TOUR_STOPS[targetIndex].path]
+      : CAMPUS_TOUR_STOPS[targetIndex].path;
+    this._cancelTourNarration();
+    this.tourPaused = false;
+    this._moveTourTo(targetIndex, route);
+    return true;
+  }
+
+  previousTourStop() {
+    if (!this.tourActive || this.tourStopIndex <= 0) return false;
+    const moving = this.tourDestinationIndex >= 0;
+    const currentIndex = moving ? this.tourStopIndex : this.tourStopIndex;
+    const destinationIndex = moving ? currentIndex : currentIndex - 1;
+    const path = moving
+      ? this.tourPath.slice(0, this.tourWaypoint).reverse()
+      : CAMPUS_TOUR_STOPS[currentIndex].path.slice().reverse();
+    const destination = this.tourStopPositions[destinationIndex];
+    if (destination) path.push(destination);
+    this._cancelTourNarration();
+    this.tourPaused = false;
+    this._moveTourTo(destinationIndex, path);
+    return true;
+  }
+
+  replayTourNarration() {
+    if (!this.tourActive || this.tourStopIndex < 0) return false;
+    this._cancelTourNarration();
+    this.tourSpeechPending = true;
+    this.tourSpeechFinished = false;
+    this._speakTourStop(CAMPUS_TOUR_STOPS[this.tourStopIndex]);
+    if (this.tourDestinationIndex < 0) this._scheduleTourDwell(TOUR_STOP_DWELL_MS);
+    return true;
+  }
+
+  setTourSpeechRate(rate) {
+    const value = Number(rate);
+    if (!Number.isFinite(value)) return false;
+    this.tourSpeechRate = Math.max(0.7, Math.min(1.25, value));
+    if (this.tourActive && this.tourStopIndex >= 0 && this.tourSpeechPending) this.replayTourNarration();
+    return true;
+  }
+
+  _cancelTourNarration() {
+    clearTimeout(this.tourWaitTimer);
+    this.tourWaitTimer = null;
+    this.tourWaitRemaining = 0;
+    window.speechSynthesis?.cancel?.();
+    this.tourUtterance = null;
+    this.tourSpeechPending = false;
+    this.tourSpeechFinished = true;
+  }
+
+  stopTour(statusMessage = 'Guided tour stopped — explore freely.') {
+    const wasActive = this.tourActive;
+    this.tourActive = false;
+    this.tourPaused = false;
+    this.tourStopIndex = -1;
+    this.tourDestinationIndex = -1;
+    this.tourPath = [];
+    this._cancelTourNarration();
+    if (this.tourFrame) cancelAnimationFrame(this.tourFrame);
+    this.tourFrame = null;
+    document.querySelector('#tour-caption')?.classList.remove('is-active');
+    document.querySelector('.reasoning-panel')?.classList.remove('tour-hidden');
+    const status = document.querySelector('[data-scene-status]');
+    if (wasActive && status) status.textContent = statusMessage;
     return true;
   }
 
   react(result) {
-    if (!result || result.error) return false;
-    this.clearHighlights();
-    const visualizationData = result.visualizationData || {};
-    const statuses = visualizationData.nodeStatuses || {};
-    if (Object.keys(statuses).length) {
-      if (result.intent === 'prerequisite_info') this.highlightPrerequisiteChain(visualizationData);
-      else this.animateChain(visualizationData);
-    } else {
-      (visualizationData.highlightEdges || []).forEach(({ from, to }) => this._highlightEdge(from, to));
+    if (!result) return false;
+    this.updateHud(this.hud, result);
+    const status = document.querySelector('[data-scene-status]');
+    if (status) {
+      status.hidden = false;
+      status.dataset.status = result.decisionStatus || 'uncertain';
+      status.textContent = `${String(result.decisionStatus || 'uncertain').toUpperCase()} • ${result.intent || 'unknown'}`;
     }
-
-    const target = visualizationData.targetCourse || visualizationData.prerequisiteTree?.code;
-    if (target && ['eligible', 'ineligible', 'uncertain', 'information'].includes(result.decisionStatus)) {
-      this.setCourseStatus(target, result.decisionStatus);
+    const screen = this.world?.object3D?.getObjectByName('kiosk-screen');
+    if (screen?.material) {
+      screen.material.color.set(STATUS_COLORS[result.decisionStatus] || '#0e2136');
+      screen.material.needsUpdate = true;
     }
-    this.showEligibility(result);
-    this.updateHud(this.hud || '#xai-hud', result);
     return true;
-  }
-
-  setCourseStatus(code, status) {
-    const el = this.findCourse(code);
-    if (!el) return false;
-    if (el.hasAttribute('course-node')) el.setAttribute('course-node', 'status', status);
-    else el.setAttribute('material', 'color', STATUS_COLORS[status] || STATUS_COLORS.neutral);
-    return true;
-  }
-
-  /** Colour every node of a prerequisite chain from result.visualizationData.nodeStatuses. */
-  highlightPrerequisiteChain(visualizationData = {}) {
-    const statuses = visualizationData.nodeStatuses || {};
-    const missingNodes = [];
-    Object.entries(statuses).forEach(([code, status]) => { if (!this.setCourseStatus(code, status)) missingNodes.push(code); });
-    (visualizationData.highlightEdges || []).forEach(({ from, to }) => this._highlightEdge(from, to));
-    return { highlighted: Object.keys(statuses).length - missingNodes.length, missingNodes };
-  }
-
-  /** Light the chain one node at a time (leaf prerequisites first). */
-  animateChain(visualizationData = {}, delayMs = 350) {
-    this.clearTimers();
-    const entries = Object.entries(visualizationData.nodeStatuses || {}).reverse();
-    entries.forEach(([code, status], i) => this.timers.push(setTimeout(() => this.setCourseStatus(code, status), i * delayMs)));
-    (visualizationData.highlightEdges || []).forEach(({ from, to }) => this._highlightEdge(from, to));
-    return entries.length;
-  }
-
-  _highlightEdge(from, to) {
-    const el = this.edgeEntities.get(`${from}>${to}`) || this.scene?.querySelector(this.edgeSelector(from, to));
-    if (el) {
-      if (el.hasAttribute('line')) el.setAttribute('line', 'color', STATUS_COLORS.edgeActive);
-      else el.setAttribute('material', 'color', STATUS_COLORS.edgeActive);
-      return;
-    }
-    const a = this.findCourse(from);
-    const b = this.findCourse(to);
-    if (!a || !b || !hasAFrame()) return;
-    const start = new AFRAME.THREE.Vector3();
-    const end = new AFRAME.THREE.Vector3();
-    a.object3D.getWorldPosition(start);
-    b.object3D.getWorldPosition(end);
-    const line = document.createElement('a-entity');
-    line.setAttribute('line', `start: ${start.x} ${start.y} ${start.z}; end: ${end.x} ${end.y} ${end.z}; color: ${STATUS_COLORS.edgeActive}`);
-    this.scene.appendChild(line);
-    this.lineEntities.push(line);
-  }
-
-  /** Show the eligibility decision without adding more geometry to the scene. */
-  showEligibility(result, badgeSelector = '[eligibility-badge]') {
-    const status = result?.decisionStatus || 'uncertain';
-    const text = { eligible: 'ELIGIBLE', ineligible: 'NOT ELIGIBLE', uncertain: 'UNCERTAIN', information: 'INFORMATION' }[status] || 'UNCERTAIN';
-    const badge = this.scene?.parentElement?.querySelector('[data-scene-status]');
-    const sceneBadge = this.scene?.querySelector(badgeSelector);
-    if (badge) {
-      badge.dataset.status = status;
-      badge.textContent = text;
-      badge.hidden = false;
-    } else if (sceneBadge) {
-      sceneBadge.setAttribute('eligibility-badge', { status, text });
-    }
-    const target = result?.visualizationData?.targetCourse;
-    if (target && status !== 'information') this.setCourseStatus(target, status);
-    return Boolean(badge || sceneBadge);
   }
 
   formatHudText(result) {
     if (!result) return '';
-    const lines = [`INTENT: ${result.intent || 'unknown'} | ${(result.decisionStatus || 'uncertain').toUpperCase()}`, `CONFIDENCE ${result.confidence ?? '—'}  CF ${result.certaintyFactor ?? '—'}`];
-    const tokens = result.visualizationData?.tokens || [];
-    if (tokens.length) lines.push('TOKENS: ' + tokens.map((t) => `${t.text}/${t.pos}${t.negated ? '(NEG)' : ''}`).join(' '));
-    const entities = result.visualizationData?.entities || [];
-    if (entities.length) lines.push('NER: ' + entities.map((e) => `${e.type}=${e.value}`).join(', '));
-    if (result.ruleChain?.length) lines.push('RULES: ' + result.ruleChain.map((r) => r.id).join(' → '));
+    const data = result.visualizationData || {};
+    const lines = [
+      `QUERY: ${(result.query || result.question || '').slice(0, 80)}`,
+      `INTENT: ${result.intent || 'unknown'} | ${(result.decisionStatus || 'uncertain').toUpperCase()}`,
+      `CF ${result.certaintyFactor ?? '—'}  CONF ${result.confidence ?? '—'}`,
+    ];
+    const tokens = data.tokens || [];
+    if (tokens.length) lines.push(`TOKENS: ${tokens.map((t) => t.text).join(' ')}`);
+    if (tokens.length) lines.push(`FILTERED: ${tokens.filter((t) => !t.stopWord).map((t) => `${t.stem || t.text}/${t.pos}`).join(' ')}`);
+    if (data.entities?.length) lines.push(`NER: ${data.entities.map((e) => `${e.type}=${e.value}`).join(', ')}`);
+    if (data.goalFact) lines.push(`GOAL: ${data.goalFact}`);
+    if (result.ruleChain?.length) lines.push(`CHAIN: ${result.ruleChain.map((r) => r.id).join(' > ')}`);
+    if (result.matchedRules?.length) lines.push(`FIRED: ${result.matchedRules.map((r) => r.id).join(', ')}`);
+    if (result.missingInformation?.length) lines.push(`MISSING: ${result.missingInformation.map((m) => m.label || m.fact).join(', ')}`);
+    if (result.conflicts?.length) lines.push(`CONFLICT: ${result.conflicts.map((c) => `${c.decidedBy}:${c.winner}`).join(', ')}`);
+    if (result.answer) lines.push(`DECISION: ${result.answer.slice(0, 180)}`);
+    if (result.whyExplanation) lines.push(`WHY: ${result.whyExplanation.slice(0, 190)}`);
+    if (result.howExplanation) lines.push(`HOW: ${result.howExplanation.slice(0, 190)}`);
     return lines.join('\n');
   }
 
-  updateHud(entityOrSelector, result) {
-    const el = typeof entityOrSelector === 'string' ? this.scene?.querySelector(entityOrSelector) : entityOrSelector;
-    if (!el) return false;
-    el.setAttribute('text', { value: this.formatHudText(result), color: '#ffffff', width: 4, wrapCount: 48, align: 'left' });
-    return true;
+  updateHud(selector, result) {
+    const pre = document.querySelector('#reasoning-result');
+    if (pre) pre.textContent = this.formatHudText(result);
+    const status = this.scene?.parentElement?.querySelector('[data-scene-status]');
+    if (status) status.dataset.status = result?.decisionStatus || 'uncertain';
+    return Boolean(pre);
   }
 
-  /** Convenience: ask the advisor and update the scene in one call. */
-  askAndHighlight(advisor, question, studentProfile, { hudSelector = '#xai-hud', animate = true } = {}) {
-    const result = advisor.answerStudentQuestion(question, studentProfile);
-    this.clearHighlights();
-    if (animate) this.animateChain(result.visualizationData); else this.highlightPrerequisiteChain(result.visualizationData);
-    this.showEligibility(result);
-    this.updateHud(hudSelector, result);
+  askAndHighlight(advisor, question, profile = {}) {
+    const result = advisor.answerStudentQuestion(question, profile);
+    this.react(result);
     return result;
   }
 
-  clearTimers() { this.timers.forEach(clearTimeout); this.timers = []; }
-
-  clearHighlights() {
-    this.clearTimers();
-    this.lineEntities.forEach((e) => e.parentNode?.removeChild(e));
-    this.lineEntities = [];
-    this.edgeEntities.forEach((edge) => {
-      if (edge.hasAttribute('line')) edge.setAttribute('line', 'color', STATUS_COLORS.edge);
-    });
-    this.scene?.querySelectorAll('[data-course]').forEach((el) => this.setCourseStatus(el.getAttribute('data-course'), 'neutral'));
-    this.selectedCourse = null;
-  }
+  clearHighlights() {}
 
   dispose() {
-    this.clearTimers();
-    clearInterval(this.tourTimer);
-    this.tourTimer = null;
-    if (this.resizeHandler) window.removeEventListener('resize', this.resizeHandler);
-    this.world?.querySelectorAll('[data-uniguide-generated], [data-uniguide-campus]').forEach((entity) => entity.remove());
-    if (this.scene && this.previousFog === null) this.scene.removeAttribute('fog');
-    else if (this.scene && this.previousFog) this.scene.setAttribute('fog', this.previousFog);
-    this.edgeEntities.clear();
-    this.lineEntities = [];
+    this.stopTour();
+    this.exitWalkMode();
+    window.removeEventListener('keydown', this._keyDown);
+    window.removeEventListener('keyup', this._keyUp);
+    document.removeEventListener('mousemove', this._mouseMove);
+    document.removeEventListener('pointerlockchange', this._pointerLockChange);
+    this.canvas?.removeEventListener('click', this._canvasClick);
+    this.world?.object3D?.clear();
     this.world = null;
+    this.initialized = false;
   }
 }

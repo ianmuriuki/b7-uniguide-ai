@@ -608,7 +608,7 @@ export class NLPEngine {
     const examTypes = new Set(entities.filter((e) => e.type === 'examType').map((e) => e.value));
     const multipleExamTypes = examTypes.size >= 2;
 
-    const ranked = this.intentIndex.map((entry) => {
+    let ranked = this.intentIndex.map((entry) => {
       const cosine = cosineSimilarity(queryVector, entry.vector);
       const coverage = entry.keywords.length ? entry.keywords.filter((k) => conceptSet.has(k)).length / entry.keywords.length : 0;
       let phraseScore = 0;
@@ -630,7 +630,38 @@ export class NLPEngine {
       }
       const score = 0.4 * cosine + 0.2 * coverage + 0.3 * phraseScore + boost;
       return { id: entry.id, label: entry.label, score: round2(score * 100) / 100, rawScore: score, cosine: round2(cosine), keywordCoverage: round2(coverage), phraseScore: round2(phraseScore), boost: round2(boost), matchedPhrase, requiredEntities: entry.requiredEntities };
-    }).sort((a, b) => b.rawScore - a.rawScore);
+    });
+
+    ranked = ranked.map((entry) => {
+      if (!entry.id.endsWith('_guidance')) return entry;
+      const definition = this.intentIndex.find((candidate) => candidate.id === entry.id);
+      const exactPhrase = (definition?.phrases || []).some((phrase) => phrase.normalized && normalizedText.includes(phrase.normalized));
+      if (!exactPhrase) return entry;
+      return { ...entry, rawScore: entry.rawScore + 0.25, score: round2((entry.rawScore + 0.25) * 100) / 100, matchedPhrase: 'exact procedural guidance phrase' };
+    });
+
+    const proceduralPatterns = [
+      { id: 'credit_transfer_guidance', re: /\b(?:requirements?|which documents?|how (?:can|do)|application procedure|minimum grade|maximum transferable|credit transfer deadline)\b.*\b(?:credit|credits?|transfer)\b|\b(?:credit|credits?|transfer)\b.*\b(?:requirement|documents?|application procedure|deadline)\b/i },
+      { id: 'supplementary_guidance', re: /\b(?:what is (?:a |the )?supplementary|what happens if .*supplementary|difference between .*special.*supplementary|how .*supplementary.*(?:apply|register|fee|deadline)|supplementary.*(?:fee|deadline))\b/i },
+      { id: 'academic_leave_guidance', re: /\b(?:how .*apply.*academic leave|what happens .*return.*academic leave|return from academic leave|resume studies after leave|academic leave.*(?:documents?|duration|application)|ninaombaje .*likizo .*masomo)\b/i },
+      { id: 'prerequisite_guidance', re: /\b(?:what (?:is|are) (?:a |the )?prerequisite|what happens if i fail .*prerequisite|register .*without .*prerequisite)\b/i },
+    ];
+    for (const route of proceduralPatterns) {
+      if (!route.re.test(normalizedText)) continue;
+      ranked = ranked.map((entry) => entry.id === route.id
+        ? { ...entry, rawScore: 1.2, score: 1.2, matchedPhrase: 'procedural query pattern' }
+        : entry);
+      break;
+    }
+    ranked = ranked.sort((a, b) => b.rawScore - a.rawScore);
+
+    const registrationEvidence = /\b(?:register(?:ed|ing)?|registration|enrol(?:led|ling)?|enroll(?:ed|ing)?|unit|course|prerequisite)\b/i.test(normalizedText);
+    if (!registrationEvidence) {
+      ranked = ranked.map((entry) => entry.id === 'unit_registration'
+        ? { ...entry, rawScore: Math.min(entry.rawScore, INTENT_UNKNOWN_THRESHOLD - 0.01) }
+        : entry);
+      ranked.sort((a, b) => b.rawScore - a.rawScore);
+    }
 
     const top = ranked[0];
     const second = ranked[1];

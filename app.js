@@ -28,7 +28,7 @@
   }
 
   /* ---------- Configuration ---------- */
-  const CONFIG = Object.assign({ mode: 'mock' }, store.get('uniguide.config', {}));
+  const CONFIG = Object.assign({ mode: 'live' }, store.get('uniguide.config', {}));
   delete CONFIG.endpoint;
 
   const advisorReady = Promise.all([
@@ -252,6 +252,8 @@
 
   /* ---------- State ---------- */
   const state = { view: 'dashboard', busy: false, results: new Map(), msgId: 0, selected: null, recent: store.get('uniguide.recent', []), tour: false };
+  let sceneInitialized = false;
+  let sceneInitializing = false;
   const TITLES = { dashboard: 'Dashboard', assistant: 'AI Academic Assistant', prerequisites: 'Course Prerequisites', exams: 'Examination Regulations', progression: 'Academic Progression', leave: 'Academic Leave', credit: 'Credit Transfer', explorer: '3D Academic Explorer', settings: 'Settings' };
 
   /* ---------- Navigation ---------- */
@@ -263,7 +265,10 @@
     $('#page-title').textContent = TITLES[view];
     closeMenu(); window.scrollTo({ top: 0 });
     if (location.hash !== `#${view}`) history.replaceState(null, '', `#${view}`);
-    if (view === 'explorer' && window.UniGuide3D) setTimeout(() => window.UniGuide3D.onShow(), 60);
+    if (view === 'explorer') {
+      setTimeout(() => initExplorerScene(), 60);
+      setTimeout(() => window.UniGuide3D?.onShow(), 180);
+    }
     if (view === 'assistant') setTimeout(() => $('#chat-input')?.focus(), 80);
   }
   const openMenu = () => { $('#sidebar').classList.add('open'); $('#scrim').classList.add('open'); };
@@ -345,6 +350,35 @@
 
   function clearChat() { $('#chat-log').innerHTML = ''; state.results.clear(); resetExplain(); welcome(); toast('Conversation cleared'); }
 
+  async function askFrom3DKiosk() {
+    const input = $('#kiosk-input');
+    const text = String(input?.value || '').trim();
+    if (!text) return toast('Type an academic question for the kiosk');
+    input.disabled = true;
+    const send = $('#kiosk-send');
+    if (send) send.disabled = true;
+    try {
+      const result = await UniGuideAdapter.ask(text, {
+        studentProfile: {},
+        providedFacts: {},
+        options: {}
+      });
+      renderExplain(result);
+      reactToResult(result);
+      toast(result.answer?.slice(0, 90) || 'Question processed');
+      input.value = '';
+    } catch (error) {
+      const result = UniGuideAdapter.errorResult(text, error);
+      renderExplain(result);
+      sceneControllerReady.then(controller => controller?.react(result));
+      toast(result.answer);
+    } finally {
+      input.disabled = false;
+      if (send) send.disabled = false;
+      input.focus();
+    }
+  }
+
   function autoGrow() { const t = $('#chat-input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 120) + 'px'; }
 
   /* ---------- Recent queries ---------- */
@@ -384,7 +418,6 @@
     state.selected = code;
     $('#course-search').value = code;
     renderCourseInfo(code); renderTree(code); renderExplorerInfo(code);
-    if (window.UniGuide3D && !opts.from3d) window.UniGuide3D.select(code);
     return true;
   }
 
@@ -432,13 +465,11 @@
   /* ---------- 3D explorer side panel ---------- */
   function renderExplorerInfo(code) {
     const box = $('#explorer-info');
-    if (!code || !byCode[code]) { box.innerHTML = '<h3><i class="fa-solid fa-cube"></i> Academic Explorer</h3><p class="muted">Click a course node in the 3D scene, or ask the assistant about a course and watch the scene react.</p><p class="demo-tag">Demo course data.</p>'; return; }
-    const c = byCode[code];
-    box.innerHTML = `<h3><i class="fa-solid fa-cube"></i> ${esc(c.code)}</h3><b>${esc(c.title)}</b><p>${esc(c.about)}</p>
-      <p class="small"><b>Requires:</b> ${c.prereqs.join(', ') || 'none'}<br><b>Unlocks:</b> ${dependents(code).join(', ') || 'nothing further'}</p>
-      <div class="btn-row"><button class="btn btn-primary btn-sm" data-ask="What are the prerequisites for registering for ${esc(c.code)}?"><i class="fa-solid fa-robot"></i> Ask assistant</button>
-      <button class="btn btn-ghost btn-sm" data-go="prerequisites"><i class="fa-solid fa-diagram-project"></i> Open tree</button></div>
-      <p class="demo-tag"><i class="fa-solid fa-flask"></i> Demonstration data.</p>`;
+    box.innerHTML = `<h3><i class="fa-solid fa-building"></i> Academic Registry</h3>
+      <p class="muted">Explore a connected Karatina University campus model with reception, administrative offices, a computer laboratory, library, lecture room and student common area.</p>
+      <h4>Walk the campus</h4>
+      <ul class="explorer-steps"><li><b>Start Guided Campus Tour</b> to hear subtitles and narration at each stop.</li><li>Use <b>Pause, Resume, Next, Previous</b> and <b>Replay</b> to control the tour.</li><li>Use <b>Walk campus</b> for first-person controls: WASD to move, mouse to look, click doors to open them.</li><li>Approach the <b>UniGuide kiosk</b> at reception and press <b>E</b> to ask the existing academic advisor.</li><li>Reset returns to the main entrance; stop the tour to explore freely.</li></ul>
+      <p class="demo-tag"><i class="fa-solid fa-circle-info"></i> Room names and narration are illustrative, not official university service or policy information.</p>`;
   }
 
   /* ---------- Exam regulations (demo data) ---------- */
@@ -523,20 +554,106 @@
     $('#chat-input').addEventListener('input', autoGrow);
     $('#clear-btn').addEventListener('click', clearChat);
     $('#clear-recent').addEventListener('click', () => { state.recent = []; store.set('uniguide.recent', []); renderRecent(); });
+    $('#kiosk-send')?.addEventListener('click', askFrom3DKiosk);
+    $('#kiosk-input')?.addEventListener('keydown', e => {
+      if (e.key === 'Enter') askFrom3DKiosk();
+    });
+    $('#kiosk-close')?.addEventListener('click', () => $('#kiosk-query')?.classList.remove('kiosk-active'));
     $('#ex-json-btn').addEventListener('click', () => { const j = $('#ex-json'); j.hidden = !j.hidden; });
     $('#course-search-btn').addEventListener('click', searchCourse);
     $('#course-search').addEventListener('keydown', e => { if (e.key === 'Enter') searchCourse(); });
     $('#back-dashboard-btn').addEventListener('click', () => navigate('dashboard'));
+    $('#walk-toggle').addEventListener('click', () => {
+      const controller = window.UniGuide3D;
+      if (!controller) return toast('3D scene not ready');
+      if (controller.pointerLocked) controller.exitWalkMode();
+      else if (!controller.enterWalkMode()) toast('Walk mode is unavailable in this browser');
+    });
     $$('[data-3d]').forEach(b => b.addEventListener('click', () => window.UniGuide3D?.[b.dataset['3d']]?.()));
+    const tourButtons = ['tour-pause', 'tour-resume', 'tour-previous', 'tour-next', 'tour-replay', 'tour-stop'];
+    const updateTourControls = () => {
+      const controller = window.UniGuide3D;
+      state.tour = Boolean(controller?.tourActive);
+      const currentIndex = controller
+        ? (controller.tourDestinationIndex >= 0 ? controller.tourDestinationIndex : controller.tourStopIndex)
+        : -1;
+      $('#tour-btn').disabled = state.tour;
+      $('#tour-pause').disabled = !state.tour || controller.tourPaused;
+      $('#tour-resume').disabled = !state.tour || !controller.tourPaused;
+      $('#tour-previous').disabled = !state.tour || controller.tourStopIndex <= 0;
+      $('#tour-next').disabled = !state.tour || currentIndex + 1 >= controller.tourStopCount;
+      $('#tour-replay').disabled = !state.tour || controller.tourStopIndex < 0;
+      $('#tour-stop').disabled = !state.tour;
+      for (const id of tourButtons) $(`#${id}`).classList.toggle('is-tour-active', state.tour);
+    };
     $('#tour-btn').addEventListener('click', () => {
-      if (!window.UniGuide3D) return toast('3D scene not ready');
-      state.tour = !state.tour; window.UniGuide3D.tour(state.tour);
-      $('#tour-btn').innerHTML = state.tour ? '<i class="fa-solid fa-stop"></i> Stop tour' : '<i class="fa-solid fa-play"></i> Guided tour';
+      const controller = window.UniGuide3D;
+      if (!controller) return toast('3D scene not ready');
+      if (controller.tour(true)) {
+        controller.exitWalkMode();
+        updateTourControls();
+      } else {
+        toast('Use Reset to return to the main entrance before starting the tour.');
+      }
+    });
+    $('#tour-pause').addEventListener('click', () => { window.UniGuide3D?.pauseTour(); updateTourControls(); });
+    $('#tour-resume').addEventListener('click', () => { window.UniGuide3D?.resumeTour(); updateTourControls(); });
+    $('#tour-previous').addEventListener('click', () => { window.UniGuide3D?.previousTourStop(); updateTourControls(); });
+    $('#tour-next').addEventListener('click', () => { window.UniGuide3D?.nextTourStop(); updateTourControls(); });
+    $('#tour-replay').addEventListener('click', () => window.UniGuide3D?.replayTourNarration());
+    $('#tour-stop').addEventListener('click', () => {
+      window.UniGuide3D?.stopTour();
+      updateTourControls();
+      toast('Guided tour stopped. You can explore freely.');
+    });
+    $('#tour-rate').addEventListener('input', (event) => window.UniGuide3D?.setTourSpeechRate(event.target.value));
+    document.addEventListener('uniguide:tour-location', updateTourControls);
+    document.addEventListener('uniguide:tour-stop', () => {
+      updateTourControls();
     });
     window.addEventListener('hashchange', () => navigate(location.hash.slice(1)));
   }
 
   /* ---------- Init ---------- */
+  async function initExplorerScene() {
+    if (sceneInitialized || sceneInitializing) {
+      window.UniGuide3D?.onShow();
+      return;
+    }
+    sceneInitializing = true;
+    const fallback = $('#scene-fallback');
+    const controller = await sceneControllerReady;
+    if (!controller) {
+      sceneInitializing = false;
+      if (fallback) fallback.hidden = false;
+      return;
+    }
+
+    try {
+      const ready = await controller.init({
+        courses: COURSES
+      });
+      sceneInitialized = ready;
+      if (fallback) fallback.hidden = ready;
+      if (ready) {
+        controller.onShow();
+        const status = document.querySelector('[data-scene-status]');
+        if (status) {
+          status.hidden = false;
+          status.dataset.status = 'information';
+          status.textContent = '3D READY';
+        }
+      } else {
+        console.warn('A-Frame scene could not create a WebGL context or had no measurable scene dimensions.');
+      }
+    } catch (error) {
+      console.error('A-Frame scene initialization failed:', error);
+      if (fallback) fallback.hidden = false;
+    } finally {
+      sceneInitializing = false;
+    }
+  }
+
   async function init() {
     const loaded = await advisorReady;
     if (loaded.error) {
@@ -549,23 +666,6 @@
     $('#course-chips').innerHTML = COURSES.map(c => `<button class="chip" data-course="${c.code}">${c.code}</button>`).join('');
     $('#suggestions').innerHTML = SUGGESTIONS.map(s => `<button class="chip" data-ask="${esc(s)}">${esc(s)}</button>`).join('');
     wire(); renderRecent(); renderExams(); initSections(); initSettings(); welcome(); renderExplorerInfo(null);
-    const controller = await sceneControllerReady;
-    if (controller) {
-      try {
-        const sceneReady = await controller.init({
-          courses: COURSES,
-          onSelect: code => selectCourse(code, { from3d: true }),
-          onBack: () => navigate('dashboard')
-        });
-        $('#scene-fallback').hidden = sceneReady;
-        if (!sceneReady) console.warn('3D visualization is unavailable; chat and the prerequisite tree remain available.');
-      } catch (error) {
-        console.error('A-Frame scene initialization failed:', error);
-        $('#scene-fallback').hidden = false;
-      }
-    } else {
-      $('#scene-fallback').hidden = false;
-    }
     if (byCode['COM 316']) selectCourse('COM 316', { quiet: true });
     else if (COURSES.length) selectCourse(COURSES[0].code, { quiet: true });
     navigate(TITLES[location.hash.slice(1)] ? location.hash.slice(1) : 'dashboard');
